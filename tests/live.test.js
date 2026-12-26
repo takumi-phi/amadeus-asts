@@ -19,11 +19,26 @@ test('Notion の開始日を読み、その日まで始めない', () => {
 });
 test('分岐の条件を読む', () => { const s = toState(flow({t4: {Status: 'Done'}, chosen: 'b'})); assert.deepEqual([6, 7, 8].map(n => ph(s, n)), ['dead', 'auto', 'wait']); });
 test('キューに載せた業務は、キューの状態を正とする。読めなければ止める', () => {
-  const p = flow({t4: {Queue: [90]}}); assert.equal(ph(toState(p, new Map([[pid(90).replaceAll('-', ''), {status: 'InReview', attempts: 1}]])), 4), 'review'); assert.throws(() => toState(p), /キューの状態/);
+  const p = flow({t4: {Queue: [90]}}); assert.equal(ph(toState(p, new Map([[pid(90).replaceAll('-', ''), {status: 'InReview', attempts: 1}]])), 4), 'review'); const s = toState(p); assert.match(s.skipped[0].why, /キューの状態/); assert.equal(nodeOf(s, 'ASTS-4'), undefined);
 });
-test('書き方の誤りを黙って通さない', () => {
-  assert.throws(() => toState(flow({when: 'ASTS-5'})), /書き方/); assert.throws(() => toState(flow({when: 'ASTS-4=a'})), /前提に入っていない/); assert.throws(() => toState(flow({when: 'ASTS-5=z'})), /選択肢がない/); assert.throws(() => toState(flow({chosen: 'z'})), /選択肢にない/); assert.throws(() => toState(flow().slice(0, 3).concat(flow().slice(4))), /つながる先/);
-  const p = flow(); delete p[3].properties.Owner; assert.throws(() => toState(p), /列「Owner」/); const q = flow(); q[7].properties.Requires.has_more = true; assert.throws(() => toState(q), /多すぎ/);
+test('おかしな行だけを外し、理由を残す', () => {
+  const why = (o, n) => toState(flow(o)).skipped.find(x => x.id === 'ASTS-' + n)?.why || '';
+  assert.match(why({when: 'ASTS-5'}, 6), /書き方/); assert.match(why({when: 'ASTS-4=a'}, 6), /前提に入っていない/); assert.match(why({when: 'ASTS-5=z'}, 6), /選択肢がない/); assert.match(why({chosen: 'z'}, 5), /選択肢にない/); assert.match(why({t4: {Owner: ''}}, 4), /担当/);
+  const q = flow(); q[7].properties.Requires.has_more = true; assert.match(toState(q).skipped[0].why, /多すぎ/); assert.deepEqual(toState(flow()).skipped, []);
+});
+test('外した行を前提にする項目は、始められるものとして扱わない', () => {
+  const at = new Date(NOW).toISOString(), s = toState(flow({t4: {Owner: '', Status: 'Done'}})); assert.deepEqual(s.skipped.map(x => x.id), ['ASTS-4']); assert.deepEqual(nodeOf(s, 'ASTS-5').lost, ['項目4']);
+  assert.equal(ph(s, 5), 'wait'); assert.deepEqual(agenda(s, at).top, []); assert.deepEqual(evaluate(s, at).get('ASTS-5').lost, ['項目4']);
+  const d = toState(flow({chosen: 'z', t4: {Status: 'Done'}})); assert.deepEqual([6, 7, 8].map(n => ph(d, n)), ['wait', 'wait', 'wait']); assert.equal(nodeOf(simulate(d, {from: at}).end, 'ASTS-6').status, 'Approved');
+  const u = toState(flow().filter((_, i) => i !== 3)); assert.deepEqual(u.skipped, []); assert.equal(ph(u, 5), 'wait'); // 前提の行そのものが見えない
+});
+test('上位を読めなければ下も外す。一周する前提も外す。残りは出す', () => {
+  const extra = [row(9, 'strategy', {Parent: [1]}), row(10, 'plan', {Parent: [9]})], f = [...flow(), ...extra]; f[2].properties.Status = sel('なぞ');
+  const s = toState(f); assert.deepEqual(s.nodes.map(n => n.id), ['ASTS-1', 'ASTS-2', 'ASTS-9', 'ASTS-10']); assert.match(s.skipped.find(x => x.id === 'ASTS-4').why, /上位の「項目3」/);
+  const c = flow(); c[3].properties.Requires = rel([8]); c[3].properties.When = rt(''); const k = toState(c); assert.ok(k.skipped.some(x => /一周/.test(x.why))); assert.ok(nodeOf(k, 'ASTS-3'));
+});
+test('全体が読めないときは、残りだけを見せずに止める', () => {
+  const p = flow(); delete p[3].properties.Owner; assert.throws(() => toState(p), /列「Owner」/); const z = flow(); z[0].properties.Status = sel('なぞ'); assert.throws(() => toState(z), /理念がない.*項目1/); assert.throws(() => toState([]), /理念がない/);
 });
 
 const TEAM = 'example.cloudflareaccess.com', alg = {name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, good = await crypto.subtle.generateKey(alg, true, ['sign', 'verify']), bad = await crypto.subtle.generateKey(alg, true, ['sign', 'verify']), jwk = {...await crypto.subtle.exportKey('jwk', good.publicKey), kid: 'k'};
@@ -45,3 +60,7 @@ test('複数ページを最後まで読む。読み切れなければ途中の�
   const x = await call('/api/state', {token: await jwt(), notion: () => Response.json({results: [], has_more: true, next_cursor: 'c'})}); assert.equal(x.status, 502); assert.equal(JSON.parse(x.body).state, undefined);
 });
 test('Notion の失敗は理由だけを返す', async () => { for (const s of [400, 401, 403, 404, 429, 500]) { const r = await call('/api/state', {token: await jwt(), notion: () => new Response('secret detail', {status: s})}); assert.equal(r.status, 502); assert.ok(!r.body.includes('secret detail')); if (s < 429) assert.ok(JSON.parse(r.body).error.includes(`（${s}）`)); } });
+test('見えないキューの行は、それを使う項目だけを外す。ほかの失敗は全体を止める', async () => {
+  const run = async st => call('/api/state', {token: await jwt(), notion: u => u.includes('/pages/') ? new Response('x', {status: st}) : Response.json({results: flow({t4: {Queue: [90]}}), has_more: false})});
+  const a = await run(404); assert.equal(a.status, 200); assert.deepEqual(JSON.parse(a.body).state.skipped.map(x => x.id), ['ASTS-4']); assert.equal((await run(500)).status, 502); assert.equal((await run(401)).status, 502);
+});

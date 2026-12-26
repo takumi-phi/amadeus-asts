@@ -83,7 +83,7 @@ function office() {
   const a = E.agenda(S, now()), open = S.office.open, total = a.top.length + a.rest.length;
   const card = (i, k) => { const n = N(i.id), why = i.phase === 'instruct' ? '自動で進まない理由：' + E.authority(S, n.id, {ev: E.evaluate(S, now())}).why.join('、') : '';
     return `<article class="ask1 ${k ? '' : 'first'}"><div class="meta">${esc(E.DEPTS[n.dept])} ・ ${i.ask}${i.late ? ' ・ <b>期限が来ている</b>' : ''}${i.impact ? ` ・ この先に${i.impact}件` : ''}</div><h3>${esc(n.title)}</h3>${n.note ? `<p>${esc(n.note)}</p>` : ''}${why ? `<p class="meta">${esc(why)}</p>` : ''}<div class="opts">${buttons(n, i.phase)}</div><button class="linky meta" data-open="${n.id}">詳しく見る</button></article>`; };
-  $('#main').innerHTML = `<h1>${total ? `決めることは${total}件` : '決めることはない'}</h1><p class="sub1">期限、先に控える件数、優先度の順。上から最大3件を大きく出す。</p>${sampleNote()}
+  $('#main').innerHTML = `<h1>${total ? `決めることは${total}件` : S.skipped?.length ? '読めた分には、決めることはない' : '決めることはない'}</h1><p class="sub1">期限、先に控える件数、優先度の順。上から最大3件を大きく出す。</p>${sampleNote()}
     ${LIVE ? '<div class="office"><p>この版は読むだけ。決めたら岡部班に伝えるか、Notion に書く。</p></div>' : `<div class="office"><p>${open ? `<b>Office Time</b>　${E.jstTime(open)} から` : '見るだけなら、このままでよい。決めるときに始める。'}</p><button class="${open ? '' : 'primary'}" data-office>${open ? 'Office Time を終える' : 'Office Time を始める'}</button></div>`}
     ${total ? a.top.map(card).join('') : `<div class="empty"><b>いま判断を待っている項目はない</b>前提待ちの項目は FLOW に残っている。</div>`}
     ${a.rest.length ? `<h2>ほか${a.rest.length}件</h2><ul class="rows">${a.rest.map(i => `<li><span class="meta">${i.ask}</span><button class="linky" data-open="${i.id}">${esc(N(i.id).title)}</button><span class="st meta">この先に${i.impact}件</span></li>`).join('')}</ul>` : ''}
@@ -134,7 +134,7 @@ function detail(id) {
   if (n.status === 'Approved' && n.type !== 'principle' && !n.chosen && !act.includes('Cancelled')) extra.push(['Cancelled', '取りやめる']); }
   show(`<div class="meta">${E.TYPES[n.type]}${n.dept ? ' ・ ' + E.DEPTS[n.dept] : ''}${pathOf(n) ? ' ・ ' + esc(pathOf(n)) : ''}</div><h2 id="dlgTitle" tabindex="-1" autofocus>${esc(n.title)}</h2><p>${stat(p)}${n.start ? `　<span class="meta">開始日 ${esc(n.start)}</span>` : ''}${n.due ? `　<span class="meta">期限 ${esc(n.due)}</span>` : ''}</p>${n.note ? `<p>${esc(n.note)}</p>` : ''}${n.done ? `<p class="meta">完了条件：${esc(n.done)}</p>` : ''}
     ${n.chosen ? `<p><b>「${esc(n.options.find(o => o.id === n.chosen).label)}」に決定</b>${n.reason ? `<br>理由：${esc(n.reason)}` : '<br><span class="meta">理由の記録なし</span>'}</p>` : ''}
-    ${v.waitingFor.length || v.unapproved.length || v.startsAt ? `<h3>始められない理由</h3><ul class="why">${v.unapproved.map(i => `<li>上位の「${esc(N(i).title)}」が未承認</li>`).join('')}${v.waitingFor.map(i => `<li>「${esc(N(i).title)}」を待っている</li>`).join('')}${v.startsAt ? `<li>${esc(v.startsAt)} まで始めない</li>` : ''}</ul>` : ''}
+    ${v.waitingFor.length || v.unapproved.length || v.startsAt || v.lost.length ? `<h3>始められない理由</h3><ul class="why">${v.lost.map(t => `<li>前提「${esc(t)}」を Notion から読めない</li>`).join('')}${v.unapproved.map(i => `<li>上位の「${esc(N(i).title)}」が未承認</li>`).join('')}${v.waitingFor.map(i => `<li>「${esc(N(i).title)}」を待っている</li>`).join('')}${v.startsAt ? `<li>${esc(v.startsAt)} まで始めない</li>` : ''}</ul>` : ''}
     ${n.type === 'task' ? `<h3>担当と権限</h3><p>${E.OWNERS[n.owner]} ・ ${E.KINDS[n.kind]}${n.approvedBy ? `<br><span class="meta">承認：${esc(n.approvedBy)}</span>` : ''}</p>${au && n.owner !== 'Takumi' && !['InProgress', 'InReview', 'Accepted'].includes(n.status) ? au.ok ? '<p class="t-go">次の巡回で自動で進められる</p>' : `<p class="meta">自動で進まない理由：${esc(au.why.join('、'))}</p>` : ''}` : ''}
     ${p.p === 'decide' && S.office.open ? '<label for="dReason">決める理由（任意）</label><input id="dReason" maxlength="300">' : ''}
     ${act || extra.length ? `<div class="opts">${act}${extra.map(([t, l]) => `<button data-to="${t}" data-id="${id}" ${LIVE || S.office.open || p.p === 'self' || t === 'InReview' ? '' : 'disabled'}>${l}</button>`).join('')}</div>${LIVE || S.office.open || p.p === 'self' && !act && extra.length < 2 ? '' : '<p class="hint">決めるには、先に OFFICE で Office Time を始める。</p>'}` : ''}
@@ -186,7 +186,7 @@ function render() { if (!S) return; const v = VIEWS[location.hash.slice(1)] ? lo
 document.addEventListener('click', e => {
   const g = e.target.closest('.flow .n'); if (g) { trace(g.dataset.id); detail(g.dataset.id); return; }
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset, inside = dlg.contains(b);
-  if ('reload' in d) location.reload(); else if ('open' in d) detail(d.open);
+  if ('reload' in d) location.reload(); else if ('open' in d) detail(d.open); else if ('skipped' in d) skippedList();
   else if ('view' in d) { view = d.view; render(); }
   else if ('dept' in d) { dept = d.dept; try { localStorage.setItem(DKEY, dept); } catch {} $('#map')?.scrollTo(0, 0); render(); document.querySelector(`[data-dept="${dept}"]`)?.focus(); }
   else if ('undo' in d) { if (undo.length) { S = undo.pop(); save(); render(); say('一つ前に戻した'); } }
@@ -216,10 +216,6 @@ addEventListener('hashchange', () => { if (dlg.open) dlg.close(); render(); scro
 addEventListener('storage', e => { if (!LIVE && e.key === KEY && e.newValue && !broken) { S = load(); undo = []; render(); say('別のタブの変更を読み込んだ'); } });
 let narrow = innerWidth < 760; addEventListener('resize', () => { if (narrow !== innerWidth < 760) { narrow = !narrow; if (!dlg.open) render(); } });
 
-// 画面の明るさ：幅に余裕があれば上のメニューに置き、狭ければ画面の一番下に戻す（部品は theme.js が作る）
-const roomy = matchMedia('(min-width:700px)'), dock = () => { const t = $('.tone'); if (t) (roomy.matches ? $('.bar') : document.body).append(t); };
-addEventListener('DOMContentLoaded', dock); roomy.addEventListener('change', dock);
-
 // ---- A-UI-01 起動演出（Amadeus 共通の様式） ----
 async function splash() {
   try { if (sessionStorage.getItem('amadeus-asts.splash')) return; sessionStorage.setItem('amadeus-asts.splash', '1'); } catch {}
@@ -227,10 +223,13 @@ async function splash() {
   let skip; const skipped = new Promise(r => skip = r); s.hidden = false; s.addEventListener('pointerdown', skip, {once: true}); addEventListener('keydown', skip, {once: true});
   await Promise.race([w(calm ? 400 : 1900), skipped]); removeEventListener('keydown', skip); s.classList.add('out'); await w(calm ? 0 : 350); s.hidden = true;
 }
+// 読めない行があるときは、どの画面でも上に出し続ける
+function warnSkipped() { const k = S.skipped?.length, a = $('#alert'); if (!k) return; a.innerHTML = `<span>読めない行が${k}件ある。その行は出していない。判断待ちが隠れているかもしれない。</span> <button data-skipped>どの行か見る</button>`; a.hidden = false; }
+function skippedList() { show(`<h2 id="dlgTitle" tabindex="-1" autofocus>読めない行</h2><p>Notion で直して開き直すと、元どおり出る。これを前提にする項目は「前提待ち」で止めてある。</p><ul class="rows skipped">${S.skipped.map(x => `<li><div><b>${esc(x.title)}</b><small>${esc(x.id)} ・ ${esc(x.why)}</small></div>${/^https:\/\//.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Notion で開く</a>` : ''}</li>`).join('')}</ul><div class="actions"><button data-close>閉じる</button></div>`); }
 async function boot() {
   if (!LIVE) { S = load(); render(); say(''); return; }
   let r; try { const x = await fetch('./api/state', {cache: 'no-store', redirect: 'manual'}); r = x.type === 'opaqueredirect' || x.status === 401 || x.status === 403 ? {error: 'ログインが切れた。開き直す'} : await x.json(); const e = r.ok && E.validate(r.state); if (e?.length) r = {error: e[0]}; } catch { r = {error: '通信できなかった'}; }
-  if (r.ok) { S = r.state; render(); say(`Notion ${E.jstTime(r.fetchedAt)} 時点`); return; }
+  if (r.ok) { S = r.state; warnSkipped(); render(); say(`Notion ${E.jstTime(r.fetchedAt)} 時点`); return; }
   // 読めないときは「決めることはない」と見せず、読めなかったとだけ出す
   $('#main').innerHTML = `<div class="empty"><b>戦略フローを読めなかった</b><p>${esc(r.error || '理由は分からない')}</p><p>判断待ちがないという意味ではない。</p><button data-reload>もう一度読む</button></div>`;
 }

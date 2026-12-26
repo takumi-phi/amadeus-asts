@@ -2,7 +2,7 @@
 // 状態を変える関数は、元の state を書き換えず新しい state を返す。できない操作は理由つきの Error にする。
 // 規則の出典：班間タスクキューの運用規則（第5・8・10節）と AStS 議案書 v0.1。
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const DEPTS = {research: '研究部門', dev: '開発部門', life: '生活部門', work: '業務部門'};
 export const TYPES = {principle: '理念', strategy: '戦略', plan: '計画', task: '業務', decision: '判断'};
 export const OWNERS = {Takumi: '拓未', Okabe: '岡部班', Kurisu: '紅莉栖班'};
@@ -72,32 +72,33 @@ export function evaluate(s, now) {
   };
   const get = id => {
     if (memo.has(id)) return memo.get(id);
-    if (busy.has(id)) return {gate: 'wait', waitingFor: [], unapproved: [], startsAt: null};
+    if (busy.has(id)) return {gate: 'wait', waitingFor: [], unapproved: [], startsAt: null, lost: []};
     busy.add(id);
-    const n = by.get(id), es = into.get(id) || [], st = es.map(edge), any = n.join === 'any';
-    let gate = !es.length ? 'open'
+    // lost＝Notion から読めなかった前提。ないことにすると始められてしまうので、終わっていない前提として数える
+    const n = by.get(id), es = into.get(id) || [], st = [...es.map(edge), ...(n.lost || []).map(() => 'wait')], any = n.join === 'any';
+    let gate = !st.length ? 'open'
       : any ? (st.includes('met') ? 'open' : st.every(x => x === 'dead') ? 'dead' : 'wait')
         : st.includes('dead') ? 'dead' : st.every(x => x === 'met') ? 'open' : 'wait';
-    let waitingFor = gate === 'wait' ? es.filter((_, i) => st[i] === 'wait').map(e => e.from) : [], unapproved = [];
+    let lost = gate === 'wait' ? n.lost || [] : [], waitingFor = gate === 'wait' ? es.filter((_, i) => st[i] === 'wait').map(e => e.from) : [], unapproved = [];
     let startsAt = n.start && n.start > today ? n.start : null;
     const p = n.parent && by.get(n.parent);
     if (p) {
       const up = get(p.id);
       if (p.status === 'Cancelled' || up.gate === 'dead') gate = 'dead';
-      else if (gate !== 'dead' && up.gate === 'wait') { gate = 'wait'; waitingFor = [...new Set([...waitingFor, ...up.waitingFor])]; }
+      else if (gate !== 'dead' && up.gate === 'wait') { gate = 'wait'; waitingFor = [...new Set([...waitingFor, ...up.waitingFor])]; lost = [...new Set([...lost, ...up.lost])]; }
       if (up.startsAt && (!startsAt || up.startsAt > startsAt)) startsAt = up.startsAt;
       unapproved = [...up.unapproved, ...(['Approved', 'Done'].includes(p.status) ? [] : [p.id])];
     }
     if (gate === 'dead') startsAt = null; else if (startsAt) gate = 'wait';
     busy.delete(id);
-    const r = {gate, waitingFor: gate === 'dead' ? [] : waitingFor, unapproved, startsAt}; memo.set(id, r); return r;
+    const r = {gate, waitingFor: gate === 'dead' ? [] : waitingFor, unapproved, startsAt, lost: gate === 'dead' ? [] : lost}; memo.set(id, r); return r;
   };
   for (const n of s.nodes) get(n.id);
   return memo;
 }
 
 // 待っている理由。どちらも承認の妨げにはならない（承認しておいて、時が来たら始める）
-const waits = v => [...(v.waitingFor.length || !v.startsAt ? ['前提が終わっていない'] : []), ...(v.startsAt ? [`開始日（${v.startsAt}）の前`] : [])];
+const waits = v => [...(v.waitingFor.length || v.lost.length || !v.startsAt ? ['前提が終わっていない'] : []), ...(v.startsAt ? [`開始日（${v.startsAt}）の前`] : [])];
 const onlyWaits = w => w === '前提が終わっていない' || w.startsWith('開始日（');
 
 // 自動で進めてよいか。だめなら理由をすべて返す
@@ -126,7 +127,7 @@ export function teamCanApprove(s, n, opt = {}) {
 
 // 画面に出す一語の状況
 export function phase(s, n, ev = evaluate(s)) {
-  const v = ev.get(n.id), hold = v.startsAt && !v.waitingFor.length && !v.unapproved.length ? 'later' : 'wait';
+  const v = ev.get(n.id), hold = v.startsAt && !v.waitingFor.length && !v.lost.length && !v.unapproved.length ? 'later' : 'wait';
   if (n.status === 'Cancelled') return 'cancelled';
   if (n.status === 'Done' || n.type === 'decision' && n.chosen) return 'done';
   if (v.gate === 'dead') return 'dead';
@@ -297,36 +298,38 @@ export function unlink(s, from, to, {now}) {
 }
 
 // ---- 保存データの検査。取り込みと編集の両方で通す ------------------------------
-export function validate(s) {
-  const e = [], str = x => typeof x === 'string';
-  if (!s || s.v !== 1 || !Array.isArray(s.nodes) || !Array.isArray(s.edges) || !Array.isArray(s.log) || !s.office || !Array.isArray(s.office.sessions)) return ['AStS のデータではない'];
+export const validate = s => problems(s).map(p => p.m);
+// 形の誤りを、原因の項目の番号つきで返す。ids が空なら全体の誤り
+export function problems(s) {
+  const e = [], add = (m, ...ids) => e.push({m, ids}), str = x => typeof x === 'string';
+  if (!s || s.v !== 1 || !Array.isArray(s.nodes) || !Array.isArray(s.edges) || !Array.isArray(s.log) || !s.office || !Array.isArray(s.office.sessions)) return [{m: 'AStS のデータではない', ids: []}];
   const by = new Map();
   for (const n of s.nodes) {
-    if (!n || !str(n.id) || !/^[\w-]+$/.test(n.id)) { e.push('項目の番号が正しくない'); continue; }
-    if (by.has(n.id)) e.push(`番号 ${n.id} が重複している`); by.set(n.id, n);
-    if (!str(n.title) || !n.title.trim()) e.push(`${n.id}：名前がない`);
-    if (!Object.hasOwn(TYPES, n.type)) e.push(`${n.id}：種類が正しくない`);
-    if (!Object.hasOwn(STATUS, n.status)) e.push(`${n.id}：状態が正しくない`);
-    if (n.type !== 'principle' && !Object.hasOwn(DEPTS, n.dept)) e.push(`${n.id}：部門が正しくない`);
-    if (n.type === 'task' && (!Object.hasOwn(OWNERS, n.owner) || !Object.hasOwn(KINDS, n.kind) || !Array.isArray(n.touches) || n.touches.some(t => !Object.hasOwn(TOUCHES, t)))) e.push(`${n.id}：担当・種別・触れるもののどれかが正しくない`);
+    if (!n || !str(n.id) || !/^[\w-]+$/.test(n.id)) { add('項目の番号が正しくない', n?.id); continue; }
+    if (by.has(n.id)) add(`番号 ${n.id} が重複している`, n?.id); by.set(n.id, n);
+    if (!str(n.title) || !n.title.trim()) add(`${n.id}：名前がない`, n?.id);
+    if (!Object.hasOwn(TYPES, n.type)) add(`${n.id}：種類が正しくない`, n?.id);
+    if (!Object.hasOwn(STATUS, n.status)) add(`${n.id}：状態が正しくない`, n?.id);
+    if (n.type !== 'principle' && !Object.hasOwn(DEPTS, n.dept)) add(`${n.id}：部門が正しくない`, n?.id);
+    if (n.type === 'task' && (!Object.hasOwn(OWNERS, n.owner) || !Object.hasOwn(KINDS, n.kind) || !Array.isArray(n.touches) || n.touches.some(t => !Object.hasOwn(TOUCHES, t)))) add(`${n.id}：担当・種別・触れるもののどれかが正しくない`, n?.id);
     if (n.type === 'decision') {
-      if (!Array.isArray(n.options) || n.options.length < 2 || n.options.some(o => !o || !str(o.id) || !str(o.label) || !o.label.trim()) || new Set(n.options.map(o => o.id)).size !== n.options.length) e.push(`「${n.title}」：選択肢が2つ以上要る`);
-      else if (n.chosen && !n.options.some(o => o.id === n.chosen)) e.push(`${n.id}：決定が選択肢にない`);
+      if (!Array.isArray(n.options) || n.options.length < 2 || n.options.some(o => !o || !str(o.id) || !str(o.label) || !o.label.trim()) || new Set(n.options.map(o => o.id)).size !== n.options.length) add(`「${n.title}」：選択肢が2つ以上要る`, n?.id);
+      else if (n.chosen && !n.options.some(o => o.id === n.chosen)) add(`${n.id}：決定が選択肢にない`, n?.id);
     }
-    if (n.due && !/^\d{4}-\d\d-\d\d$/.test(n.due)) e.push(`${n.id}：期限が正しくない`);
-    if (n.start && !/^\d{4}-\d\d-\d\d$/.test(n.start)) e.push(`${n.id}：開始日が正しくない`);
-    if (n.start && n.due && n.start > n.due) e.push(`「${n.title}」：開始日が期限より後になっている`);
+    if (n.due && !/^\d{4}-\d\d-\d\d$/.test(n.due)) add(`${n.id}：期限が正しくない`, n?.id);
+    if (n.start && !/^\d{4}-\d\d-\d\d$/.test(n.start)) add(`${n.id}：開始日が正しくない`, n?.id);
+    if (n.start && n.due && n.start > n.due) add(`「${n.title}」：開始日が期限より後になっている`, n?.id);
   }
-  if (!s.nodes.some(n => n?.type === 'principle')) e.push('理念がない');
+  if (!s.nodes.some(n => n?.type === 'principle')) add('理念がない');
   const up = {strategy: ['principle'], plan: ['strategy'], task: ['plan'], decision: ['principle', 'strategy', 'plan']};
-  for (const n of by.values()) if (n.type !== 'principle') { const p = by.get(n.parent); if (!p) e.push(`「${n.title}」：上位の項目がない`); else if (up[n.type] && !up[n.type].includes(p.type)) e.push(`「${n.title}」：${TYPES[n.type]}は${up[n.type].map(t => TYPES[t]).join('・')}の下に置く`); }
+  for (const n of by.values()) if (n.type !== 'principle') { const p = by.get(n.parent); if (!p) add(`「${n.title}」：上位の項目がない`, n.id); else if (up[n.type] && !up[n.type].includes(p.type)) add(`「${n.title}」：${TYPES[n.type]}は${up[n.type].map(t => TYPES[t]).join('・')}の下に置く`, n.id); }
   const seen = new Set();
   for (const x of s.edges) {
-    const f = by.get(x?.from), t = by.get(x?.to); if (!f || !t) { e.push('つながる先のない線がある'); continue; }
-    if (x.from === x.to) e.push('自分自身を前提にはできない'); const k = x.from + '>' + x.to; if (seen.has(k)) e.push('同じ線が重複している'); seen.add(k);
-    if (x.when && !(f.type === 'decision' && f.options?.some(o => o.id === x.when))) e.push(`「${t.title}」：条件の選択肢がない`);
+    const f = by.get(x?.from), t = by.get(x?.to); if (!f || !t) { add('つながる先のない線がある', ...(t ? [t.id] : [])); continue; }
+    if (x.from === x.to) add('自分自身を前提にはできない', x.to); const k = x.from + '>' + x.to; if (seen.has(k)) add('同じ線が重複している', x.to); seen.add(k);
+    if (x.when && !(f.type === 'decision' && f.options?.some(o => o.id === x.when))) add(`「${t.title}」：条件の選択肢がない`, x.to);
   }
-  if (!e.length) { const c = findCycle(s); if (c) e.push('前提が一周して、どれも始められなくなる：' + c.map(i => by.get(i).title).join(' → ')); }
+  if (!e.length) { const c = findCycle(s); if (c) add('前提が一周して、どれも始められなくなる：' + c.map(i => by.get(i).title).join(' → '), ...c); }
   return e;
 }
 

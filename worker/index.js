@@ -26,7 +26,8 @@ export async function readState(env, fetchImpl) {
     pages.push(...r.results); more = r.has_more; cursor = r.next_cursor; if (more && !cursor) throw new Error('続きを読めなかった');
   }
   const ids = [...new Set(pages.flatMap(p => (p.properties.QueueTask?.relation || []).map(x => x.id)))]; if (ids.length > MAX_QUEUE) throw new Error('キューの行が多すぎて、すべては読めなかった');
-  const queue = new Map(); for (const id of ids) { const p = await notion('pages/' + encodeURIComponent(id), env, fetchImpl); queue.set(id.replaceAll('-', ''), {status: p.properties?.Status?.select?.name, attempts: p.properties?.Attempts?.number || 0}); }
+  const queue = new Map(); for (const id of ids) { let p; try { p = await notion('pages/' + encodeURIComponent(id), env, fetchImpl); } catch (e) { if (e.status === 404) continue; throw e; } // 見えない行は、それを使う項目だけを外す
+    queue.set(id.replaceAll('-', ''), {status: p.properties?.Status?.select?.name, attempts: p.properties?.Attempts?.number || 0}); }
   return toState(pages, queue);
 }
 export async function handle(request, raw, {fetchImpl = fetch, now = Date.now()} = {}) {
