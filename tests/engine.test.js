@@ -89,3 +89,15 @@ test('壊れたデータや別のデータを断る', () => {
 test('配置：前提は必ず後続より左。重なりなし', () => {
   const s = sample(DAY), {pos} = E.layout(s); for (const e of s.edges) assert.ok(pos.get(e.from).col < pos.get(e.to).col); assert.equal(new Set([...pos.values()].map(p => p.col + ',' + p.y)).size, s.nodes.length);
 });
+
+test('開始日までは、本人の指示でも班の巡回でも始まらない。承認は先にできる', () => {
+  const s = base([T('a', {start: '2026-12-28'}), T('b')], [{from: 'a', to: 'b'}]), at = d => `2026-12-${d}T03:00:00.000Z`, ph = d => E.phase(s, E.nodeOf(s, 'a'), E.evaluate(s, at(d)));
+  assert.equal(ph(27), 'later'); assert.equal(ph(28), 'auto'); assert.equal(E.evaluate(s).get('a').gate, 'wait', '時刻が分からなければ始めない');
+  assert.throws(() => tr(E.startOffice(s, at(27)), 'a', 'InProgress', 'Takumi', at(27)), /開始日/); assert.throws(() => tr(s, 'a', 'InProgress', 'Okabe', at(27)), /開始日/); assert.throws(() => E.toQueueRow(s, 'a', {now: at(27)}), /開始日/); assert.ok(E.toQueueRow(s, 'a', {now: at(28)}));
+  assert.equal(E.simulate(s, {from: at(26)}).events.length, 0); assert.ok(E.simulate(s, {from: at(28)}).events.length > 0);
+  const p = base([T('a', {status: 'Proposed', start: '2026-12-28'})]); assert.equal(st(tr(p, 'a', 'Approved', 'Okabe', at(27)), 'a'), 'Approved'); assert.equal(E.agenda(p, at(27)).top.length, 0);
+});
+test('計画の開始日は下の項目にも効く。早めると承認が外れる。期限より後は断る', () => {
+  const s = base([T('a')]); E.nodeOf(s, 'p').start = '2026-12-28'; assert.equal(E.phase(s, E.nodeOf(s, 'a'), E.evaluate(s, DAY)), 'later');
+  const x = base([T('a', {start: '2026-12-28'})]); assert.equal(st(E.editNode(x, 'a', {start: undefined}, {now: DAY}), 'a'), 'Proposed'); assert.throws(() => E.editNode(x, 'a', {due: '2026-12-27'}, {now: DAY}), /期限より後/);
+});

@@ -2,7 +2,7 @@
 // 状態を変える関数は、元の state を書き換えず新しい state を返す。できない操作は理由つきの Error にする。
 // 規則の出典：班間タスクキューの運用規則（第5・8・10節）と AStS 議案書 v0.1。
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.2.2';
 export const DEPTS = {research: '研究部門', dev: '開発部門', life: '生活部門', work: '業務部門'};
 export const TYPES = {principle: '理念', strategy: '戦略', plan: '計画', task: '業務', decision: '判断'};
 export const OWNERS = {Takumi: '拓未', Okabe: '岡部班', Kurisu: '紅莉栖班'};
@@ -58,8 +58,10 @@ export function findCycle(s) {
 }
 
 // ---- 実行条件の判定 ----------------------------------------------------------
-// gate: open（始められる）／wait（前提待ち）／dead（分岐で選ばれなかった、または前提が取りやめ）
-export function evaluate(s) {
+// gate: open（始められる）／wait（前提か開始日を待つ）／dead（分岐で選ばれなかった、または前提が取りやめ）
+// 開始日は下の項目にも効く。now を渡さないときは、開始日のある項目をまだ始められないものとして扱う
+export function evaluate(s, now) {
+  const today = now ? jstDate(now) : '';
   const by = new Map(s.nodes.map(n => [n.id, n])), into = new Map(), memo = new Map(), busy = new Set();
   for (const e of s.edges) into.set(e.to, [...(into.get(e.to) || []), e]);
   const edge = e => {
@@ -70,35 +72,42 @@ export function evaluate(s) {
   };
   const get = id => {
     if (memo.has(id)) return memo.get(id);
-    if (busy.has(id)) return {gate: 'wait', waitingFor: [], unapproved: []};
+    if (busy.has(id)) return {gate: 'wait', waitingFor: [], unapproved: [], startsAt: null};
     busy.add(id);
     const n = by.get(id), es = into.get(id) || [], st = es.map(edge), any = n.join === 'any';
     let gate = !es.length ? 'open'
       : any ? (st.includes('met') ? 'open' : st.every(x => x === 'dead') ? 'dead' : 'wait')
         : st.includes('dead') ? 'dead' : st.every(x => x === 'met') ? 'open' : 'wait';
     let waitingFor = gate === 'wait' ? es.filter((_, i) => st[i] === 'wait').map(e => e.from) : [], unapproved = [];
+    let startsAt = n.start && n.start > today ? n.start : null;
     const p = n.parent && by.get(n.parent);
     if (p) {
       const up = get(p.id);
       if (p.status === 'Cancelled' || up.gate === 'dead') gate = 'dead';
       else if (gate !== 'dead' && up.gate === 'wait') { gate = 'wait'; waitingFor = [...new Set([...waitingFor, ...up.waitingFor])]; }
+      if (up.startsAt && (!startsAt || up.startsAt > startsAt)) startsAt = up.startsAt;
       unapproved = [...up.unapproved, ...(['Approved', 'Done'].includes(p.status) ? [] : [p.id])];
     }
+    if (gate === 'dead') startsAt = null; else if (startsAt) gate = 'wait';
     busy.delete(id);
-    const r = {gate, waitingFor: gate === 'dead' ? [] : waitingFor, unapproved}; memo.set(id, r); return r;
+    const r = {gate, waitingFor: gate === 'dead' ? [] : waitingFor, unapproved, startsAt}; memo.set(id, r); return r;
   };
   for (const n of s.nodes) get(n.id);
   return memo;
 }
 
+// 待っている理由。どちらも承認の妨げにはならない（承認しておいて、時が来たら始める）
+const waits = v => [...(v.waitingFor.length || !v.startsAt ? ['前提が終わっていない'] : []), ...(v.startsAt ? [`開始日（${v.startsAt}）の前`] : [])];
+const onlyWaits = w => w === '前提が終わっていない' || w.startsWith('開始日（');
+
 // 自動で進めてよいか。だめなら理由をすべて返す
-export function authority(s, id, {now, night = false, ev = evaluate(s)} = {}) {
+export function authority(s, id, {now, night = false, ev = evaluate(s, now)} = {}) {
   const n = need(s, id), v = ev.get(id), why = [];
   if (n.type !== 'task') return {ok: false, why: ['業務ではない']};
   if (n.owner === 'Takumi') why.push('拓未本人の業務');
   if (!['Approved', 'Rejected'].includes(n.status)) why.push(`状態が「${STATUS[n.status]}」`);
   if (v.unapproved.length) why.push('上位の計画・戦略が未承認');
-  if (v.gate === 'wait') why.push('前提が終わっていない');
+  if (v.gate === 'wait') why.push(...waits(v));
   if (v.gate === 'dead') why.push('選ばれなかった経路にある');
   if (!AUTO_KINDS.includes(n.kind)) why.push(`「${KINDS[n.kind] || n.kind}」は自動処理の対象外`);
   for (const t of n.touches || []) why.push(`${TOUCHES[t] || t}に触れる`);
@@ -112,12 +121,12 @@ export function authority(s, id, {now, night = false, ev = evaluate(s)} = {}) {
 // 提案中の業務のうち、第10.2節で班が承認してよいもの（前提待ちは問わない）。拓未の議題には出さない
 export function teamCanApprove(s, n, opt = {}) {
   if (n.type !== 'task' || n.status !== 'Proposed') return false;
-  return authority({...s, nodes: s.nodes.map(x => x.id === n.id ? {...x, status: 'Approved'} : x)}, n.id, opt).why.every(w => w === '前提が終わっていない');
+  return authority({...s, nodes: s.nodes.map(x => x.id === n.id ? {...x, status: 'Approved'} : x)}, n.id, opt).why.every(onlyWaits);
 }
 
 // 画面に出す一語の状況
 export function phase(s, n, ev = evaluate(s)) {
-  const v = ev.get(n.id);
+  const v = ev.get(n.id), hold = v.startsAt && !v.waitingFor.length && !v.unapproved.length ? 'later' : 'wait';
   if (n.status === 'Cancelled') return 'cancelled';
   if (n.status === 'Done' || n.type === 'decision' && n.chosen) return 'done';
   if (v.gate === 'dead') return 'dead';
@@ -126,17 +135,17 @@ export function phase(s, n, ev = evaluate(s)) {
   if (n.status === 'Accepted') return 'final';
   if (n.status === 'InReview') return 'review';
   if (['InProgress', 'Claimed'].includes(n.status)) return 'running';
-  if (n.type === 'decision') return v.gate === 'open' && !v.unapproved.length ? 'decide' : 'wait';
-  if (n.status === 'Proposed') return v.unapproved.length ? 'wait' : !teamCanApprove(s, n, {ev}) ? 'approve' : v.gate === 'open' ? 'team' : 'wait';
-  if (n.type !== 'task') return v.gate === 'open' && !v.unapproved.length ? 'active' : 'wait';
-  if (v.gate !== 'open' || v.unapproved.length) return 'wait';
+  if (n.type === 'decision') return v.gate === 'open' && !v.unapproved.length ? 'decide' : hold;
+  if (n.status === 'Proposed') return v.unapproved.length ? 'wait' : !teamCanApprove(s, n, {ev}) ? 'approve' : v.gate === 'open' ? 'team' : hold;
+  if (n.type !== 'task') return v.gate === 'open' && !v.unapproved.length ? 'active' : hold;
+  if (v.gate !== 'open' || v.unapproved.length) return hold;
   if (n.owner === 'Takumi') return 'self';
   return authority(s, n.id, {ev}).ok ? 'auto' : 'instruct';
 }
 export const PHASE = {
   principle: ['理念', '◆'], done: ['完了', '●'], cancelled: ['取りやめ', '—'], dead: ['選ばれなかった経路', '—'], blocked: ['停止中', '×'],
   final: ['最終承認待ち', '◇'], review: ['レビュー待ち', '◐'], running: ['実行中', '▶'], decide: ['判断待ち', '◇'], approve: ['承認待ち', '◇'],
-  team: ['班が承認できる', '▷'], active: ['進行中', '▶'], wait: ['前提待ち', '○'], self: ['拓未の番', '★'], auto: ['自動で進む', '▷'], instruct: ['指示待ち', '◇'],
+  team: ['班が承認できる', '▷'], active: ['進行中', '▶'], wait: ['前提待ち', '○'], later: ['開始日待ち', '◷'], self: ['拓未の番', '★'], auto: ['自動で進む', '▷'], instruct: ['指示待ち', '◇'],
 };
 
 // この先でつながっている、まだ終わっていない項目の数
@@ -153,7 +162,7 @@ export function downstream(s, id, ev = evaluate(s)) {
 // Office Time に出す議題。期限切れ・本日期限 → 先に控える件数 → 優先度の順
 const ASK = {decide: '選ぶ', approve: '承認するか決める', final: '最終承認するか決める', blocked: '再開するか決める', instruct: '着手を指示する'};
 export function agenda(s, now) {
-  const ev = evaluate(s), today = jstDate(now), items = [], self = [];
+  const ev = evaluate(s, now), today = jstDate(now), items = [], self = [];
   for (const n of s.nodes) {
     const ph = phase(s, n, ev);
     if (ph === 'self') { self.push({id: n.id, phase: ph, late: Boolean(n.due && n.due <= today)}); continue; }
@@ -177,11 +186,11 @@ export function endOffice(s, now) {
 }
 
 export function decide(s, id, option, {now, reason = ''} = {}) {
-  inOffice(s); const n = need(s, id), v = evaluate(s).get(id);
+  inOffice(s); const n = need(s, id), v = evaluate(s, now).get(id);
   if (n.type !== 'decision') fail('判断の項目ではない');
   if (n.chosen) fail('すでに決めてある。変えるときは決定を取り消す');
   if (v.unapproved.length) fail('上位の計画・戦略が未承認');
-  if (v.gate !== 'open') fail('前提が終わっていないので、まだ決められない');
+  if (v.gate !== 'open') fail(v.gate === 'wait' ? `まだ決められない：${waits(v).join('、')}` : '選ばれなかった経路にある');
   const o = n.options.find(x => x.id === option) || fail('その選択肢はない');
   s = clone(s); Object.assign(nodeOf(s, id), {chosen: option, status: 'Done', reason});
   log(s, now, 'Takumi', id, `「${o.label}」に決定`, reason); s.log[0].decision = true; return s;
@@ -197,13 +206,13 @@ function reaches(s, from, to) { const seen = new Set(), q = [from]; while (q.len
 
 // actor は Takumi か班。班は許可の範囲だけ、拓未の決裁は Office Time の中だけ
 export function transition(s, id, to, {actor, now, reason = '', night = false} = {}) {
-  const n = need(s, id), ev = evaluate(s), v = ev.get(id), me = actor === 'Takumi', from = n.status; let decision = false, note = '';
+  const n = need(s, id), ev = evaluate(s, now), v = ev.get(id), me = actor === 'Takumi', from = n.status; let decision = false, note = '';
   if (!STATUS[to]) fail(`「${to}」という状態はない`);
   if (!OWNERS[actor]) fail('操作した人が分からない');
   if (n.type === 'principle') fail('理念は画面から変えない');
   if (n.type === 'decision' && to !== 'Cancelled') fail('判断は選択肢から決める');
   const set = {status: to}, is = (...x) => x.includes(from);
-  const ready = () => { if (v.unapproved.length) fail('上位の計画・戦略が未承認'); if (v.gate === 'wait') fail('前提が終わっていない'); if (v.gate === 'dead') fail('選ばれなかった経路にある'); };
+  const ready = () => { if (v.unapproved.length) fail('上位の計画・戦略が未承認'); if (v.gate === 'wait') fail(waits(v).join('、')); if (v.gate === 'dead') fail('選ばれなかった経路にある'); };
 
   if (to === 'Cancelled' && me && !over(n)) { inOffice(s); decision = true; }
   else if (to === 'Proposed' && me && is('Cancelled', 'Approved')) { inOffice(s); decision = true; }
@@ -212,7 +221,7 @@ export function transition(s, id, to, {actor, now, reason = '', night = false} =
     else {
       if (!is('Proposed') || n.type !== 'task') fail('班が承認できるのは提案中の業務だけ');
       const r = authority({...s, nodes: s.nodes.map(x => x === n ? {...x, status: 'Approved'} : x)}, id, {now, night});
-      const why = r.why.filter(w => w !== '前提が終わっていない'); if (why.length) fail('自動承認できない：' + why.join('、'));
+      const why = r.why.filter(w => !onlyWaits(w)); if (why.length) fail('自動承認できない：' + why.join('、'));
       const used = s.log.filter(l => l.actor === actor && l.auto && jstDate(l.at) === jstDate(now)).length;
       if (used >= LIMITS.autoApprovePerDay) fail(`自動承認は1日${LIMITS.autoApprovePerDay}件まで`);
       set.approvedBy = `自動承認／${OWNERS[actor]}／${jstDate(now)} ${jstTime(now)}／親 ${n.parent}`; note = 'auto';
@@ -248,7 +257,7 @@ export function transition(s, id, to, {actor, now, reason = '', night = false} =
 }
 
 // ---- 編集。承認した内容を変えたら承認は外れる ---------------------------------
-const CONTENT = ['type', 'title', 'note', 'dept', 'parent', 'owner', 'kind', 'touches', 'approvalNeeded', 'options', 'join', 'done'];
+const CONTENT = ['type', 'title', 'note', 'dept', 'parent', 'owner', 'kind', 'touches', 'approvalNeeded', 'options', 'join', 'done', 'start'];
 const FROZEN = ['InProgress', 'Claimed', 'InReview', 'Accepted', 'Done'];
 const reopen = n => { if (n.status === 'Approved' && n.type !== 'decision') { n.status = 'Proposed'; n.approvedBy = ''; return true; } return false; };
 const settle = s => { const e = validate(s); if (e.length) fail(e[0]); return s; };
@@ -305,6 +314,8 @@ export function validate(s) {
       else if (n.chosen && !n.options.some(o => o.id === n.chosen)) e.push(`${n.id}：決定が選択肢にない`);
     }
     if (n.due && !/^\d{4}-\d\d-\d\d$/.test(n.due)) e.push(`${n.id}：期限が正しくない`);
+    if (n.start && !/^\d{4}-\d\d-\d\d$/.test(n.start)) e.push(`${n.id}：開始日が正しくない`);
+    if (n.start && n.due && n.start > n.due) e.push(`「${n.title}」：開始日が期限より後になっている`);
   }
   if (s.nodes.filter(n => n?.type === 'principle').length !== 1) e.push('理念は一つだけ置く');
   const up = {strategy: ['principle'], plan: ['strategy'], task: ['plan'], decision: ['principle', 'strategy', 'plan']};
@@ -330,10 +341,10 @@ export function simulate(s0, {from, hours = 24, night = false} = {}) {
   for (const t of ticks) {
     const go = (id, to) => { s = transition(s, id, to, {actor: t.team, now: t.at, night}); events.push({...t, id, to}); };
     for (const n of s.nodes.filter(n => n.type === 'task' && n.status === 'InReview' && n.owner !== t.team && n.owner !== 'Takumi')) go(n.id, needsFinal(n) ? 'Accepted' : 'Done');
-    for (const n of s.nodes.filter(n => n.owner === t.team && phase(s, n) === 'team')) { // 担当の班が、1日の上限まで自動承認する
+    for (const n of s.nodes.filter(n => n.owner === t.team && phase(s, n, evaluate(s, t.at)) === 'team')) { // 担当の班が、1日の上限まで自動承認する
       if (s.log.filter(l => l.actor === t.team && l.auto && jstDate(l.at) === jstDate(t.at)).length < LIMITS.autoApprovePerDay) go(n.id, 'Approved');
     }
-    const ev = evaluate(s), c = s.nodes.filter(n => n.owner === t.team && authority(s, n.id, {now: t.at, night, ev}).ok)
+    const ev = evaluate(s, t.at), c = s.nodes.filter(n => n.owner === t.team && authority(s, n.id, {now: t.at, night, ev}).ok)
       .map(n => ({n, d: downstream(s, n.id, ev).length})).sort((a, b) => b.d - a.d || (a.n.prio || 2) - (b.n.prio || 2) || a.n.id.localeCompare(b.n.id))[0];
     if (c) { go(c.n.id, 'InProgress'); s = transition(s, c.n.id, 'InReview', {actor: t.team, now: t.at}); }
   }
@@ -343,11 +354,11 @@ export function simulate(s0, {from, hours = 24, night = false} = {}) {
 
 // ---- 班間タスクキューとの接続口 -----------------------------------------------
 // 前提と承認がそろった業務だけを行にする。キュー側に依存関係の列を足さなくても、順序は AStS が守れる。
-export function toQueueRow(s, id, taskId) {
-  const n = need(s, id), v = evaluate(s).get(id);
+export function toQueueRow(s, id, {taskId, now} = {}) {
+  const n = need(s, id), v = evaluate(s, now).get(id);
   if (n.type !== 'task' || !TEAMS.includes(n.owner)) fail('班の業務だけをキューに載せる');
   if (n.status !== 'Approved') fail('承認済みの業務だけをキューに載せる');
-  if (v.gate !== 'open' || v.unapproved.length) fail('前提がそろうまでキューに載せない');
+  if (v.gate !== 'open' || v.unapproved.length) fail('前提と開始日がそろうまでキューに載せない');
   if (n.touches.includes('workplace')) fail('勤務先の情報に触れる業務はキューに載せない');
   return {TaskID: taskId || 'RD-（登録時に採番）', Status: 'Approved', Owner: n.owner, Kind: n.kind, Scope: [n.title, n.note, `完了条件：${n.done || '未記入'}`, `AStS:${n.id}`].filter(Boolean).join('\n'),
     SourceRef: n.source || '', ApprovalNeeded: needsFinal(n), ApprovedBy: n.approvedBy || '', Budget: `試行${LIMITS.attempts}回まで`, Attempts: 0};

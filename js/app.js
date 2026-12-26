@@ -1,7 +1,7 @@
 import * as E from './engine.js'; import {sample} from './sample.js'; import {MODE} from './config.js';
 const LIVE = MODE === 'live', KEY = 'amadeus-asts.v1', $ = q => document.querySelector(q), now = () => new Date().toISOString();
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const TONE = {decide: 'ask', approve: 'ask', final: 'ask', instruct: 'ask', blocked: 'stop', auto: 'go', running: 'go', review: 'go', team: 'go', active: 'go', self: 'ask', dead: 'off', cancelled: 'off', wait: '', done: '', principle: ''};
+const TONE = {decide: 'ask', approve: 'ask', final: 'ask', instruct: 'ask', blocked: 'stop', auto: 'go', running: 'go', review: 'go', team: 'go', active: 'go', self: 'ask', dead: 'off', cancelled: 'off', wait: '', later: '', done: '', principle: ''};
 let S, saved = true, undo = [], night = false, view = null, broken = null;
 
 // ---- 保存。読めないデータは消さずに残し、上書きもしない ----
@@ -14,13 +14,13 @@ function save() { if (broken) return; try { localStorage.setItem(KEY, JSON.strin
 function commit(next, msg) { if (LIVE) throw new Error('この版は読むだけ。変更は Notion で行う'); undo.push(S); if (undo.length > 30) undo.shift(); S = next; save(); render(); say(msg); }
 function say(m) { const e = $('#status'); e.textContent = (m || '') + (saved ? '' : '（未保存）'); e.classList.toggle('warn', !saved); }
 function alertBar(m) { const a = $('#alert'); a.textContent = m || ''; a.hidden = !m; }
-const N = id => E.nodeOf(S, id), ph = (n, ev) => { const p = E.phase(S, n, ev), [t, m] = E.PHASE[p]; return {p, t, m, tone: TONE[p]}; };
+const N = id => E.nodeOf(S, id), ph = (n, ev) => { const p = E.phase(S, n, ev || E.evaluate(S, now())), [t, m] = E.PHASE[p]; return {p, t, m, tone: TONE[p]}; };
 const stat = p => `<span class="st ${p.tone ? 't-' + p.tone : 't-off'}">${p.m} ${p.t}</span>`;
 const pathOf = n => E.ancestorsOf(S, n.id).filter(x => x.type !== 'principle').reverse().map(x => x.title).join(' › ');
 const sampleNote = () => S.sample ? '<p class="sample">いま入っているのは架空の見本。LOG の「空から始める」で消せる。</p>' : '';
 
 // ---- FLOW ----
-const W = 176, H = 56, GX = 46, GY = 22, PX = 20, HEAD = 30;
+const W = 200, H = 74, GX = 46, GY = 22, PX = 20, HEAD = 30;
 function flow() {
   const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), root = S.nodes.find(n => n.type === 'principle');
   $('#main').innerHTML = `<div class="top"><div><h1>${esc(root.title)}</h1><p class="sub1">${esc(root.note)}</p></div>
@@ -28,22 +28,23 @@ function flow() {
     ${sampleNote()}${mode === 'map' ? map() : list()}`;
 }
 function map() {
-  const ev = E.evaluate(S), {pos, lanes, cols, rows} = E.layout(S), x = p => PX + p.col * (W + GX), laneY = new Map(); let y = 0;
+  const ev = E.evaluate(S, now()), {pos, lanes, cols, rows} = E.layout(S), x = p => PX + p.col * (W + GX), laneY = new Map(); let y = 0;
   for (const l of lanes) { laneY.set(l.dept, y); y += l.rows * (H + GY) + HEAD; }
-  const top = p => laneY.get(p.dept) + HEAD + p.row * (H + GY), w = PX * 2 + cols * (W + GX) - GX, cut = t => { let n = 0, o = ''; for (const c of t) { n += /[\x20-\x7e]/.test(c) ? .55 : 1; if (n > 11.4) return o + '…'; o += c; } return o; };
+  const top = p => laneY.get(p.dept) + HEAD + p.row * (H + GY), w = PX * 2 + cols * (W + GX) - GX, wrap = (t, rows) => { // 全角を1、半角を.55と数えて折り返す。入りきらない分だけ「…」にする
+    const out = ['']; let n = 0; for (const c of t) { const k = /[\x20-\x7e]/.test(c) ? .55 : 1; if (n + k > (out.length === rows ? 12.4 : 13.4)) { if (out.length === rows) { out[rows - 1] += '…'; break; } out.push(''); n = 0; } out[out.length - 1] += c; n += k; } return out; };
   // A-UI-01 と同じ、水平→斜め→水平の信号線
   const wire = (a, b) => { const A = pos.get(a), B = pos.get(b), x1 = x(A) + W, y1 = top(A) + H / 2, x2 = x(B), y2 = top(B) + H / 2, d = Math.min(Math.abs(y2 - y1), GX - 20); return {d: y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}h10l${d} ${y2 - y1}H${x2}`, lx: x2 + 2, ly: top(B) - 5}; };
   const par = S.nodes.filter(n => n.parent && !S.edges.some(e => e.to === n.id)).map(n => `<path class="e par" data-a="${n.parent}" data-b="${n.id}" d="${wire(n.parent, n.id).d}"/>`).join('');
   const dep = S.edges.map(e => { const f = N(e.from), p = wire(e.from, e.to), off = E.phase(S, f, ev) === 'dead' || f.status === 'Cancelled' || f.chosen && e.when && f.chosen !== e.when, met = f.type === 'decision' ? f.chosen && !off : f.status === 'Done', lab = e.when && f.options.find(o => o.id === e.when)?.label;
-    return `<path class="e ${off ? 'dead' : met ? 'met' : ''}" data-a="${e.from}" data-b="${e.to}" d="${p.d}"/>${lab ? `<text class="el" data-a="${e.from}" data-b="${e.to}" x="${p.lx}" y="${p.ly}">${esc(cut(lab))} なら</text>` : ''}`; }).join('');
+    return `<path class="e ${off ? 'dead' : ph(N(e.to), ev).tone === 'ask' ? 'ask' : met ? 'met' : ''}" data-a="${e.from}" data-b="${e.to}" d="${p.d}"/>${lab ? `<text class="el" data-a="${e.from}" data-b="${e.to}" x="${p.lx}" y="${p.ly}">${esc(wrap(lab, 1)[0])}</text>` : ''}`; }).join('');
   const nodes = S.nodes.map(n => { const p = pos.get(n.id), h = ph(n, ev), who = n.type === 'task' ? ' ・ ' + E.OWNERS[n.owner] : '';
-    return `<g class="n ${h.tone} ${['strategy', 'plan', 'principle'].includes(n.type) ? 'head' : ''}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(`${E.TYPES[n.type]} ${n.title}、${h.t}`)}" transform="translate(${x(p)} ${top(p)})"><title>${esc(n.title)}</title><rect width="${W}" height="${H}" rx="${n.type === 'decision' ? 18 : 4}"/><text x="12" y="24">${esc(cut(n.title))}</text><text class="ph" x="12" y="44">${h.m} ${h.t}${who}</text></g>`; }).join('');
+    return `<g class="n ${h.tone} ${['strategy', 'plan', 'principle'].includes(n.type) ? 'head' : ''}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(`${E.TYPES[n.type]} ${n.title}、${h.t}`)}" transform="translate(${x(p)} ${top(p)})"><title>${esc(n.title)}</title><rect width="${W}" height="${H}" rx="${n.type === 'decision' ? 18 : 4}"/>${wrap(n.title, 2).map((l, i) => `<text x="12" y="${23 + i * 18}">${esc(l)}</text>`).join('')}<text class="ph" x="12" y="62">${h.m} ${h.t}${who}</text></g>`; }).join('');
   const ls = lanes.map(l => `<path class="lane" d="M0 ${laneY.get(l.dept) + .5}H${w}"/><text class="lname" x="${PX}" y="${laneY.get(l.dept) + 20}">${l.dept ? E.DEPTS[l.dept] : '理念'}</text>`).join('');
   return `<div class="flow" id="map" tabindex="0" aria-label="戦略フロー。左から右へ進む"><svg width="${w}" height="${y}" viewBox="0 0 ${w} ${y}">${ls}${par}${dep}${nodes}</svg></div>
-    <p class="key"><span class="t-ask">◇★ 拓未の番</span><span class="t-go">▷▶◐ 班で進む</span><span class="t-stop">× 停止中</span><span>○ 前提待ち</span><span>● 完了</span><span>破線＝選ばれなかった経路</span></p>`;
+    <p class="key"><span class="t-ask">◇★ 拓未の番</span><span class="t-go">▷▶◐ 班で進む</span><span class="t-stop">× 停止中</span><span>○ 前提待ち</span><span>◷ 開始日待ち</span><span>● 完了</span><span>破線＝選ばれなかった経路</span></p>`;
 }
 function list() {
-  const ev = E.evaluate(S), kids = (id, dept, d) => E.childrenOf(S, id).filter(n => !dept || n.dept === dept).map(n => `<li class="d${d}"><button data-open="${n.id}"><span>${esc(n.title)}</span>${stat(ph(n, ev))}</button></li>${kids(n.id, null, Math.min(3, d + 1))}`).join('');
+  const ev = E.evaluate(S, now()), kids = (id, dept, d) => E.childrenOf(S, id).filter(n => !dept || n.dept === dept).map(n => `<li class="d${d}"><button data-open="${n.id}"><span>${esc(n.title)}</span>${stat(ph(n, ev))}</button></li>${kids(n.id, null, Math.min(3, d + 1))}`).join('');
   const root = S.nodes.find(n => n.type === 'principle').id;
   return Object.entries(E.DEPTS).map(([d, name]) => { const k = kids(root, d, 1); return `<h2 class="dept">${name}</h2>${k ? `<ul class="tree">${k}</ul>` : '<p class="muted">まだ戦略がない</p>'}`; }).join('');
 }
@@ -66,7 +67,7 @@ function buttons(n, p) {
 }
 function office() {
   const a = E.agenda(S, now()), open = S.office.open, total = a.top.length + a.rest.length;
-  const card = (i, k) => { const n = N(i.id), why = i.phase === 'instruct' ? '自動で進まない理由：' + E.authority(S, n.id).why.join('、') : '';
+  const card = (i, k) => { const n = N(i.id), why = i.phase === 'instruct' ? '自動で進まない理由：' + E.authority(S, n.id, {ev: E.evaluate(S, now())}).why.join('、') : '';
     return `<article class="ask1 ${k ? '' : 'first'}"><div class="meta">${esc(E.DEPTS[n.dept])} ・ ${i.ask}${i.late ? ' ・ <b>期限が来ている</b>' : ''}${i.impact ? ` ・ この先に${i.impact}件` : ''}</div><h3>${esc(n.title)}</h3>${n.note ? `<p>${esc(n.note)}</p>` : ''}${why ? `<p class="meta">${esc(why)}</p>` : ''}<div class="opts">${buttons(n, i.phase)}</div><button class="linky meta" data-open="${n.id}">詳しく見る</button></article>`; };
   $('#main').innerHTML = `<h1>${total ? `決めることは${total}件` : '決めることはない'}</h1><p class="sub1">期限、先に控える件数、優先度の順。上から最大3件を大きく出す。</p>${sampleNote()}
     ${LIVE ? '<div class="office"><p>この版は読むだけ。決めたら岡部班に伝えるか、Notion に書く。</p></div>' : `<div class="office"><p>${open ? `<b>Office Time</b>　${E.jstTime(open)} から` : '見るだけなら、このままでよい。決めるときに始める。'}</p><button class="${open ? '' : 'primary'}" data-office>${open ? 'Office Time を終える' : 'Office Time を始める'}</button></div>`}
@@ -110,16 +111,16 @@ const attempt = f => { try { f(); return true; } catch (e) { const d = dlg.open 
 const optionList = (nodes, sel) => nodes.map(n => `<option value="${esc(n.id)}" ${n.id === sel ? 'selected' : ''}>${esc(n.title)}</option>`).join('');
 const choices = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
 function detail(id) {
-  const n = N(id); if (!n) return; cur = id; const ev = E.evaluate(S), v = ev.get(id), p = ph(n, ev), pre = S.edges.filter(e => e.to === id), post = S.edges.filter(e => e.from === id), au = n.type === 'task' && n.status !== 'Done' && n.status !== 'Cancelled' ? E.authority(S, id, {ev}) : null;
+  const n = N(id); if (!n) return; cur = id; const ev = E.evaluate(S, now()), v = ev.get(id), p = ph(n, ev), pre = S.edges.filter(e => e.to === id), post = S.edges.filter(e => e.from === id), au = n.type === 'task' && n.status !== 'Done' && n.status !== 'Cancelled' ? E.authority(S, id, {ev}) : null;
   const locked = LIVE || ['InProgress', 'Claimed', 'InReview', 'Accepted', 'Done', 'Cancelled'].includes(n.status) || n.chosen, others = S.nodes.filter(x => x.id !== id && x.type !== 'principle' && x.type !== 'strategy' && !pre.some(e => e.from === x.id));
-  let row = ''; try { row = Object.entries(E.toQueueRow(S, id)).map(([k, x]) => `${k}: ${x === true ? 'はい' : x === false ? 'いいえ' : x}`).join('\n'); } catch {}
+  let row = ''; try { row = Object.entries(E.toQueueRow(S, id, {now: now()})).map(([k, x]) => `${k}: ${x === true ? 'はい' : x === false ? 'いいえ' : x}`).join('\n'); } catch {}
   const act = buttons(n, p.p), extra = []; if (!LIVE) {
   if (n.type === 'task' && n.owner !== 'Takumi') { if (n.status === 'InProgress') extra.push(['InReview', '班の報告を受けた：レビュー待ちへ']); if (n.status === 'InReview') extra.push([E.needsFinal(n) ? 'Accepted' : 'Done', 'レビュー済みにする'], ['Rejected', '差し戻す']); }
   if (n.type === 'task' && n.status === 'Proposed' && p.p !== 'approve') extra.push(['Approved', '承認する']); if (p.p === 'self') extra.push(['Done', '完了にする']); if (['plan', 'strategy'].includes(n.type) && n.status === 'Approved') extra.push(['Done', '完了にする']); if (n.status === 'Cancelled') extra.push(['Proposed', '提案に戻す']);
   if (n.status === 'Approved' && n.type !== 'principle' && !n.chosen && !act.includes('Cancelled')) extra.push(['Cancelled', '取りやめる']); }
-  show(`<div class="meta">${E.TYPES[n.type]}${n.dept ? ' ・ ' + E.DEPTS[n.dept] : ''}${pathOf(n) ? ' ・ ' + esc(pathOf(n)) : ''}</div><h2 id="dlgTitle" tabindex="-1" autofocus>${esc(n.title)}</h2><p>${stat(p)}${n.due ? `　<span class="meta">期限 ${esc(n.due)}</span>` : ''}</p>${n.note ? `<p>${esc(n.note)}</p>` : ''}${n.done ? `<p class="meta">完了条件：${esc(n.done)}</p>` : ''}
+  show(`<div class="meta">${E.TYPES[n.type]}${n.dept ? ' ・ ' + E.DEPTS[n.dept] : ''}${pathOf(n) ? ' ・ ' + esc(pathOf(n)) : ''}</div><h2 id="dlgTitle" tabindex="-1" autofocus>${esc(n.title)}</h2><p>${stat(p)}${n.start ? `　<span class="meta">開始日 ${esc(n.start)}</span>` : ''}${n.due ? `　<span class="meta">期限 ${esc(n.due)}</span>` : ''}</p>${n.note ? `<p>${esc(n.note)}</p>` : ''}${n.done ? `<p class="meta">完了条件：${esc(n.done)}</p>` : ''}
     ${n.chosen ? `<p><b>「${esc(n.options.find(o => o.id === n.chosen).label)}」に決定</b>${n.reason ? `<br>理由：${esc(n.reason)}` : '<br><span class="meta">理由の記録なし</span>'}</p>` : ''}
-    ${v.waitingFor.length || v.unapproved.length ? `<h3>始められない理由</h3><ul class="why">${v.unapproved.map(i => `<li>上位の「${esc(N(i).title)}」が未承認</li>`).join('')}${v.waitingFor.map(i => `<li>「${esc(N(i).title)}」を待っている</li>`).join('')}</ul>` : ''}
+    ${v.waitingFor.length || v.unapproved.length || v.startsAt ? `<h3>始められない理由</h3><ul class="why">${v.unapproved.map(i => `<li>上位の「${esc(N(i).title)}」が未承認</li>`).join('')}${v.waitingFor.map(i => `<li>「${esc(N(i).title)}」を待っている</li>`).join('')}${v.startsAt ? `<li>${esc(v.startsAt)} まで始めない</li>` : ''}</ul>` : ''}
     ${n.type === 'task' ? `<h3>担当と権限</h3><p>${E.OWNERS[n.owner]} ・ ${E.KINDS[n.kind]}${n.approvedBy ? `<br><span class="meta">承認：${esc(n.approvedBy)}</span>` : ''}</p>${au && n.owner !== 'Takumi' && !['InProgress', 'InReview', 'Accepted'].includes(n.status) ? au.ok ? '<p class="t-go">次の巡回で自動で進められる</p>' : `<p class="meta">自動で進まない理由：${esc(au.why.join('、'))}</p>` : ''}` : ''}
     ${p.p === 'decide' && S.office.open ? '<label for="dReason">決める理由（任意）</label><input id="dReason" maxlength="300">' : ''}
     ${act || extra.length ? `<div class="opts">${act}${extra.map(([t, l]) => `<button data-to="${t}" data-id="${id}" ${LIVE || S.office.open || p.p === 'self' || t === 'InReview' ? '' : 'disabled'}>${l}</button>`).join('')}</div>${LIVE || S.office.open || p.p === 'self' && !act && extra.length < 2 ? '' : '<p class="hint">決めるには、先に OFFICE で Office Time を始める。</p>'}` : ''}
@@ -140,7 +141,7 @@ function form(id, parent) {
     <div data-for="task"><div class="two"><div><label for="fOwner">担当</label><select id="fOwner" name="owner">${choices(E.OWNERS, n?.owner || 'Okabe')}</select></div><div><label for="fKind">種別</label><select id="fKind" name="kind">${choices(E.KINDS, n?.kind)}</select></div></div><label for="fDone">完了条件</label><input id="fDone" name="done" maxlength="300" value="${esc(n?.done)}"><fieldset><legend>触れるもの（一つでもあれば自動では進まない）</legend><div class="ticks">${Object.entries(E.TOUCHES).map(([k, t]) => `<label class="tick"><input type="checkbox" id="fT-${k}" name="touches" value="${k}" ${n?.touches?.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div></fieldset><label class="tick"><input type="checkbox" id="fApp" name="approvalNeeded" ${n?.approvalNeeded ? 'checked' : ''}>終わったあとに最終承認する</label></div>
     <div data-for="decision"><label for="fOpts">選択肢（1行に1つ、2つ以上）</label><textarea id="fOpts" name="options" rows="3">${esc(n?.options?.map(o => o.label).join('\n'))}</textarea></div>
     <div class="two" data-for="plan"><div><label for="fGain">戻ってくる時間（週あたり）</label><input id="fGain" name="gain" inputmode="decimal" value="${esc(n?.gain)}"></div><div><label for="fSelf">本人の手間（時間）</label><input id="fSelf" name="self" inputmode="decimal" value="${esc(n?.self)}"></div></div>
-    <div class="two"><div><label for="fPrio">優先度</label><select id="fPrio" name="prio">${choices({1: '高', 2: '中', 3: '低'}, String(n?.prio || 2))}</select></div><div><label for="fDue">期限</label><input id="fDue" name="due" type="date" value="${esc(n?.due)}"></div><div><label for="fJoin">前提が複数あるとき</label><select id="fJoin" name="join">${choices({all: 'すべてそろえば始まる', any: 'どれか一つで始まる'}, n?.join)}</select></div></div>
+    <div class="two"><div><label for="fPrio">優先度</label><select id="fPrio" name="prio">${choices({1: '高', 2: '中', 3: '低'}, String(n?.prio || 2))}</select></div><div><label for="fStart">開始日（それまで始めない）</label><input id="fStart" name="start" type="date" value="${esc(n?.start)}"></div><div><label for="fDue">期限</label><input id="fDue" name="due" type="date" value="${esc(n?.due)}"></div><div><label for="fJoin">前提が複数あるとき</label><select id="fJoin" name="join">${choices({all: 'すべてそろえば始まる', any: 'どれか一つで始まる'}, n?.join)}</select></div></div>
     ${err}<div class="actions"><button class="primary" type="submit">${n ? '保存する' : '追加する'}</button><button type="button" data-close>やめる</button></div></form>`);
   const f = $('#f'), d = draft.get(key); if (d) for (const el of f.elements) if (el.id in d) el.type === 'checkbox' ? el.checked = d[el.id] : el.value = d[el.id];
   const adapt = () => { const t = n?.type || f.type.value; f.querySelectorAll('[data-for]').forEach(e => e.hidden = e.dataset.for !== t); $('#gDept').hidden = t !== 'strategy'; const ok = {strategy: ['principle'], plan: ['strategy'], task: ['plan'], decision: ['principle', 'strategy', 'plan']}[t], sel = f.parent, was = sel.value; sel.innerHTML = optionList(parents.filter(x => ok.includes(x.type)), was); };
@@ -149,7 +150,7 @@ function form(id, parent) {
 function submit(f) {
   const id = f.dataset.id, n = id ? N(id) : null, type = n?.type || f.type.value, val = k => f.elements[k].value.trim(), num = k => { const x = val(k); if (!x) return undefined; const v = Number(x.normalize('NFKC')); if (!(v >= 0 && v < 1000)) throw new Error('時間は0以上の数字で入れる'); return v; };
   attempt(() => {
-    const p = {title: val('title'), note: val('note'), parent: val('parent'), prio: Number(val('prio')), join: val('join'), due: val('due') || undefined};
+    const p = {title: val('title'), note: val('note'), parent: val('parent'), prio: Number(val('prio')), join: val('join'), due: val('due') || undefined, start: val('start') || undefined};
     if (!p.parent) throw new Error('上位の項目がない。先に戦略か計画を追加する');
     p.dept = type === 'strategy' ? val('dept') : N(p.parent)?.dept || val('dept');
     if (type === 'task') Object.assign(p, {owner: val('owner'), kind: val('kind'), done: val('done') || undefined, touches: [...f.querySelectorAll('[name=touches]:checked')].map(x => x.value), ...(f.approvalNeeded.checked || n?.approvalNeeded ? {approvalNeeded: f.approvalNeeded.checked} : {})});

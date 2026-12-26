@@ -17,7 +17,7 @@ export function toState(pages, queue = new Map()) {
     const reqs = g('Requires').map(k => find(k, title));
     for (const w of when.keys()) if (!reqs.includes(w)) throw new Error(`「${title}」：条件の ${w} が前提に入っていない`);
     for (const from of reqs) edges.push({from, to: me, ...(when.has(from) ? {when: when.get(from)} : {})});
-    const n = {id: me, type, title, status: g('Status'), note: g('Note'), prio: g('Priority') || 2, join: g('Join') || 'all', approvedBy: g('ApprovedBy'), source: g('Source'), due: g('Due') || undefined, ...(g('Dept') ? {dept: g('Dept')} : {}), ...(parent.length ? {parent: find(parent[0], title)} : {})};
+    const n = {id: me, type, title, status: g('Status'), note: g('Note'), prio: g('Priority') || 2, join: g('Join') || 'all', approvedBy: g('ApprovedBy'), source: g('Source'), due: g('Due') || undefined, start: g('Start') || undefined, ...(g('Dept') ? {dept: g('Dept')} : {}), ...(parent.length ? {parent: find(parent[0], title)} : {})};
     if (type === 'plan') Object.assign(n, {gain: g('GainHours'), self: g('SelfHours')});
     if (type === 'task') {
       Object.assign(n, {owner: g('Owner'), kind: g('Kind'), touches: g('Touches'), approvalNeeded: g('ApprovalNeeded'), done: g('DoneWhen'), attempts: 0, rejects: 0});
