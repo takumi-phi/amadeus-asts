@@ -1,0 +1,10 @@
+# 秘密と個人の値はここに書かない。Cloudflare のダッシュボードで設定する（docs/deploy-live.md）
+name = "amadeus-asts"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+keep_vars = true
+
+[assets]
+directory = "./"
+binding = "ASSETS"
+run_worker_first = true

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>AStS 戦略フロー</title>
+<meta name="claude:search" content="Amadeus Strategy System（AStS）の試作。理念から戦略・計画・業務までを、前提と分岐を持つ流れ図で管理する。Office Time で判断と承認をまとめて行い、不在のあいだに自動で進む範囲を試走で確かめる。黒地に深紅の信号線の画面。戦略マップ、依存関係図、タスク管理。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AStS">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/asts.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="splash" class="splash" hidden aria-hidden="true">
+  <div class="splash-inner">
+    <svg class="mark" viewBox="0 0 240 80" aria-hidden="true">
+      <path class="ln alt" pathLength="1" d="M4 8 H40 L96 40" />
+      <path class="ln alt" pathLength="1" d="M4 72 H40 L96 40" />
+      <path class="ln main" pathLength="1" d="M4 40 H96" />
+      <path class="ln out" pathLength="1" d="M96 40 H236" />
+      <circle class="node" cx="96" cy="40" r="3.2" />
+      <rect class="corner" x="170" y="36" width="8" height="8" />
+      <path class="corner" d="M120 22 V16 H128 M228 22 V16 H220 M120 58 V64 H128 M228 58 V64 H220" />
+    </svg>
+    <div class="logo">AMADEUS</div>
+    <div class="sub">STRATEGY SYSTEM</div>
+  </div>
+</div>
+<header class="bar">
+  <a href="#flow" class="brand">AMADEUS</a>
+  <span class="status" id="status" role="status" aria-live="polite"></span>
+  <nav class="tabs" id="tabs" aria-label="画面">
+    <a href="#flow">FLOW</a><a href="#office">OFFICE</a><a href="#auto">AUTO</a><a href="#log">LOG</a>
+  </nav>
+</header>
+<div id="alert" class="alert" role="alert" hidden></div>
+<main id="main"><p class="muted">読み込み中…</p></main>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<noscript><p>JavaScriptを有効にしてください。</p></noscript>
+</body>
+</html>

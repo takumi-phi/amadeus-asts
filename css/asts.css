@@ -1,0 +1,95 @@
+/* AStS 固有の分。共通の配色・部品・起動演出は style.css（Amadeus の複製）。そちらは変えない */
+:root{--ok:#7fb3a6;--warn:#f0a830}
+*{min-width:0}
+main{max-width:1240px}
+input:not([type=checkbox]):not([type=radio]),select{min-height:44px}
+h1{letter-spacing:.04em;font-size:22px;font-weight:600;margin:0 0 4px}
+h2{font-size:16px;font-weight:600;margin:28px 0 8px;letter-spacing:.02em;color:var(--fg);border:0;padding:0}
+.sub1{color:var(--muted);margin:0 0 16px;font-size:14px;max-width:60em}
+.tabs{display:flex;gap:4px}
+.tabs a{font-size:12px;letter-spacing:.16em;color:var(--muted);text-decoration:none;padding:0 12px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px}
+.tabs a:hover{color:var(--fg);border-color:var(--line)}
+.tabs a[aria-current=page]{color:var(--fg);border-color:var(--accent);background:var(--soft)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
+.sample{font-size:13px;color:var(--muted);margin:8px 0 14px}
+.t-ask{color:var(--accent-hi)}.t-go{color:var(--ok)}.t-stop{color:var(--warn)}.t-off{color:var(--muted)}
+
+/* 図 */
+.flow{overflow:auto;border:1px solid var(--line);border-radius:6px;max-height:calc(100dvh - 210px);min-height:320px;background:#000;overscroll-behavior:contain}
+.flow svg{display:block}
+.flow text{font:13px system-ui,-apple-system,"Hiragino Sans",sans-serif;fill:var(--fg)}
+.flow .lane{stroke:var(--line)}
+.flow .lname{fill:var(--muted);font-size:13px}
+.flow .n{cursor:pointer;outline:none}
+.flow .n rect{fill:var(--panel);stroke:#34343d}
+.flow .n .ph{font-size:12px;fill:var(--muted)}
+.flow .n.ask rect{stroke:var(--accent-hi);fill:var(--soft)}.flow .n.ask .ph{fill:#ff8095}
+.flow .n.go .ph{fill:var(--ok)}.flow .n.stop .ph{fill:var(--warn)}.flow .n.stop rect{stroke:var(--warn)}
+.flow .n.off{opacity:.45}.flow .n.off rect{stroke-dasharray:4 4}
+.flow .n.head rect{fill:#000}.flow .n.head text{font-weight:600}
+.flow .n:hover rect,.flow .n:focus-visible rect{stroke:var(--fg)}
+.flow .e{fill:none;stroke:var(--accent);stroke-width:1.4}
+.flow .e.met{stroke:var(--ok)}.flow .e.dead{stroke:#3a3a42;stroke-dasharray:3 4}
+.flow .e.par{stroke:#2b2b33;stroke-width:1}
+.flow .el{font-size:12px;fill:var(--muted);paint-order:stroke;stroke:#000;stroke-width:4px}
+.flow.pick .n:not(.on),.flow.pick .e:not(.on),.flow.pick .el:not(.on){opacity:.16}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--muted);margin:10px 0 0}
+
+/* 一覧 */
+.tree{list-style:none;margin:0;padding:0}
+.tree li{border-top:1px solid var(--line)}
+.tree button{width:100%;border:0;background:none;border-radius:0;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;min-height:48px}
+.tree button:hover{background:var(--panel)}
+.tree .d1>button{padding-left:0;font-weight:600}.tree .d2>button{padding-left:16px;font-weight:600}.tree .d3>button{padding-left:32px}
+.tree .st{font-size:13px;white-space:nowrap;font-weight:400}
+.dept{font-size:13px;color:var(--muted);margin:22px 0 4px;font-weight:400}
+
+/* 議題 */
+.ask1{border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin:0 0 12px;position:relative}
+.ask1.first{border-color:var(--accent);background:var(--soft)}
+.ask1 h3{margin:2px 0 4px;font-size:18px;line-height:1.45}
+.ask1.first h3{font-size:22px}
+.ask1 p{margin:4px 0}
+.meta{font-size:13px;color:var(--muted)}
+.ask1.first .meta{color:#c9b3b8}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.opts button{flex:1 1 200px}
+.opts small{display:block;color:var(--muted);font-size:12px}
+.office{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;border-block:1px solid var(--line);padding:12px 0;margin:0 0 18px}
+.office p{margin:0}
+.rows{list-style:none;margin:0;padding:0}
+.rows li{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 14px;align-items:center}
+.rows li:last-child{border-bottom:1px solid var(--line)}
+.rows time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+.rows small{display:block;color:var(--muted);font-size:13px}
+.linky{background:none;border:0;padding:0;text-align:left;min-height:44px;font-weight:600}
+.linky:hover{text-decoration:underline;text-decoration-color:var(--accent-hi)}
+.empty{border:1px dashed #2a2a31;border-radius:6px;padding:22px 18px;color:var(--muted)}
+.empty b{display:block;color:var(--fg);font-size:17px}
+
+/* 試走 */
+.cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 8px}
+.cmp button{text-align:left;padding:14px 16px}
+.cmp button[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
+.cmp b{display:block;font-size:34px;font-weight:200;line-height:1.2;font-variant-numeric:tabular-nums}
+.cmp b small{font-size:14px;font-weight:400;margin-left:4px}
+.cmp span{display:block;font-size:13px;color:var(--muted)}
+.find{font-size:17px;margin:14px 0 0;max-width:46em}
+
+dialog{background:#0b0b0e;color:var(--fg);border:1px solid var(--accent);border-radius:10px;width:min(620px,calc(100vw - 24px));padding:18px;max-height:calc(100dvh - 32px);overflow:auto;overflow-wrap:anywhere}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog h2{margin:0 0 6px;font-size:20px;line-height:1.45}
+dialog h3{font-size:14px;color:var(--muted);font-weight:400;margin:18px 0 4px}
+.why{margin:0;padding-left:20px}
+.deps{list-style:none;padding:0;margin:0}.deps li{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);min-height:48px}
+.tick{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:400;margin:0;cursor:pointer}
+.tick input{width:22px;height:22px;flex:none;accent-color:var(--accent)}
+.ticks{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 12px}
+.err{color:#ff8095;margin:12px 0 0;font-weight:600}
+pre{white-space:pre-wrap;background:#000;border:1px solid var(--line);border-radius:6px;padding:12px;font-size:13px;margin:8px 0}
+.hint{font-size:13px;color:var(--muted);margin:4px 0 0}
+@media(max-width:899px){.bar{flex-wrap:wrap;row-gap:4px}.tabs{order:9;flex:1 1 100%}.tabs a{flex:1;padding:0 4px;letter-spacing:.06em}}
+@media(max-width:600px){.cmp b{font-size:28px}.cmp button{padding:12px}.rows li{grid-template-columns:auto minmax(0,1fr)}.rows li>.st{grid-column:2}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+#dlgTitle:focus{outline:none}

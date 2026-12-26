@@ -1,0 +1,13 @@
+{
+    "name": "amadeus-asts",
+    "version": "0.2.0",
+    "private": true,
+    "type": "module",
+    "description": "AStS｜Amadeus Strategy System。ビルドなしで動く。依存は画面の試験用だけ。",
+    "scripts": {
+        "test": "node --test tests/engine.test.js tests/live.test.js && node tests/smoke.mjs"
+    },
+    "devDependencies": {
+        "playwright": "1.63.0"
+    }
+}

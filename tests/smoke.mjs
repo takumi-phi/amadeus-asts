@@ -1,0 +1,36 @@
+// 画面の試験：node tests/smoke.mjs
+import http from 'node:http'; import {readFileSync, existsSync} from 'node:fs'; import path from 'node:path'; import {chromium} from 'playwright';
+const ROOT = path.resolve(import.meta.dirname, '..'), T = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json'};
+const srv = http.createServer((q, r) => { const u = new URL(q.url, 'http://x').pathname, f = path.join(ROOT, u === '/' ? 'index.html' : u); if (!f.startsWith(ROOT) || !existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', T[path.extname(f)] || 'text/plain'); r.end(readFileSync(f)); });
+await new Promise(r => srv.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${srv.address().port}/`;
+let bad = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) bad++; };
+const b = await chromium.launch(), ctx = await b.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true}), p = await ctx.newPage(), errs = []; p.setDefaultTimeout(5000);
+p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text())); p.on('request', q => { if (!q.url().startsWith(url) && !/^(blob|data):/.test(q.url())) errs.push('外部 ' + q.url()); });
+const db = () => p.evaluate(() => JSON.parse(localStorage['amadeus-asts.v1'])), node = async id => (await db()).nodes.find(n => n.id === id), go = async h => { await p.evaluate(h => location.hash = h, h); await p.waitForSelector(`#tabs a[href="#${h}"][aria-current]`); };
+const fit = async n => { for (const w of [320, 390, 720, 1280]) { await p.setViewportSize({width: w, height: 844}); const o = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (o > 0) ok(false, `${n} 幅${w}で${o}pxはみ出す`); } await p.setViewportSize({width: 390, height: 844});
+  const m = await p.evaluate(() => [...document.querySelectorAll('button,.tabs a,input:not([type=checkbox]),select,textarea')].filter(e => e.offsetHeight && (e.offsetHeight < 43.5 || /INPUT|SELECT|TEXTAREA/.test(e.tagName) && parseFloat(getComputedStyle(e).fontSize) < 16)).map(e => e.id || e.textContent)); ok(!m.length, `${n}：はみ出しなし・44px・16px ${m}`); };
+await p.goto(url); ok(await p.isVisible('#splash'), '起動演出が出る'); await p.locator('#splash').click(); await p.waitForSelector('#splash', {state: 'hidden'});
+ok(await p.locator('.tree').count() === 4, 'スマホでは四部門の一覧から始まる'); await fit('一覧');
+await p.click('[data-view=map]'); ok(await p.locator('.flow .n').count() === 29, '図に全項目が並ぶ ' + await p.locator('.flow .n').count()); await fit('図');
+await p.locator('.n[data-id=d13]').click(); ok((await p.textContent('#dlg')).includes('GitHub・コードに触れる'), '自動で進まない理由が読める'); ok(await p.evaluate(() => document.activeElement.id === 'dlgTitle') && await p.locator('#dlg [data-to=Cancelled]').isDisabled(), '開いた直後のEnterで取りやめにならない'); await fit('項目の小窓'); await p.click('#dlg [data-close]');
+await go('office'); ok(await p.locator('.opts button').first().isDisabled(), 'Office Time の前は決められない'); await fit('OFFICE'); await p.click('[data-office]');
+await p.locator('[data-open=l12],[data-open=d2]').first().click(); await p.locator('#dlg [data-to=Approved]').click(); await p.waitForSelector('#dlg:has-text("進行中")'); ok((await node('d2')).status === 'Approved', '計画を承認できる'); await p.click('#dlg [data-close]');
+await go('flow'); await p.click('[data-undo]'); ok((await node('d2')).status === 'Proposed', '元に戻せる');
+// 追加 → 分岐 → 循環の拒否
+await p.click('[data-new]'); await p.selectOption('#fType', 'decision'); await p.selectOption('#fParent', 'r1'); await p.fill('#fTitle', '<img src=x onerror=alert(1)>どちらへ'); await fit('追加の小窓'); await p.click('#f [type=submit]'); ok((await p.textContent('#dErr')).includes('2つ以上'), '選択肢が足りないと断る');
+await p.fill('#fOpts', '右\n左'); await p.reload(); await p.waitForSelector('#f'); ok(await p.inputValue('#fOpts') === '右\n左', '読み直しても途中の入力が残る');
+await p.click('#f [type=submit]'); await p.waitForSelector('#dlgTitle:has-text("<img")'); ok(true, '記号は文字のまま表示される'); const nid = (await db()).nodes.at(-1).id;
+await p.selectOption('#dFrom', 'r11'); await p.click('[data-link]'); await p.waitForSelector('[data-unlink=r11]'); await p.click('#dlg [data-close]');
+await p.locator('[data-open=r11]').first().click(); await p.selectOption('#dFrom', nid); ok(await p.isVisible('#dWhen'), '分岐を前提にすると条件を選べる'); await p.click('[data-link]'); ok((await p.textContent('#dErr')).includes('一周'), '循環する線を断る');
+ok((await p.textContent('#dlg')).includes('班間タスクキューに載せる行'), 'キューの行を確かめられる'); await p.click('#dlg [data-close]');
+const before = JSON.stringify(await db()); await go('auto'); await fit('AUTO'); await p.locator('[data-night="1"]').click(); ok((await p.textContent('#main')).includes('24時間後に判断を待つもの') && JSON.stringify(await db()) === before, '試走は保存データを変えない');
+await go('log'); await fit('LOG'); await p.click('[data-blank]'); ok((await db()).nodes.length > 1, '一度押しただけでは消えない'); await p.click('[data-blank]'); ok((await db()).nodes.length === 1, '空から始められる');
+await p.click('[data-import]'); await p.fill('#bText', '{"app":"x"}'); await p.click('[data-restore]'); ok((await p.textContent('#dErr')).includes('AStS のデータではない'), '別のJSONを断る'); await p.fill('#bText', before); await p.click('[data-restore]'); await p.waitForSelector('#dlg', {state: 'hidden'}); ok((await db()).nodes.length === JSON.parse(before).nodes.length, '控えから戻せる');
+await p.evaluate(() => localStorage['amadeus-asts.v1'] = '{broken'); await p.reload(); await p.waitForSelector('#alert:not([hidden])'); await p.evaluate(() => location.hash = 'office'); await p.click('[data-office]'); ok(await p.evaluate(() => localStorage['amadeus-asts.v1']) === '{broken', '読めない保存データを上書きしない');
+// 読み取り専用版：Worker と同じ差し替えをして開く
+const {sample} = await import('../js/sample.js'), live = await ctx.newPage(); let reply = {ok: true, fetchedAt: new Date().toISOString(), state: sample()}; live.setDefaultTimeout(5000); live.on('pageerror', e => errs.push(e.message));
+await live.route('**/js/config.js', r => r.fulfill({contentType: 'text/javascript', body: "export const MODE = 'live';"})); await live.route('**/api/state', r => r.fulfill({status: reply.ok ? 200 : 502, contentType: 'application/json', body: JSON.stringify(reply)}));
+await live.addInitScript(() => sessionStorage.setItem('amadeus-asts.splash', '1')); await live.goto(url); await live.waitForSelector('.tree'); ok(!await live.locator('[data-new],[data-undo]').count(), '読み取り専用版に編集のボタンがない');
+await live.evaluate(() => location.hash = 'office'); await live.waitForSelector('.ask1'); ok(!await live.locator('[data-to],[data-pick],[data-office]').count(), '読み取り専用版に決裁のボタンがない'); await live.locator('.ask1 [data-open]').first().click(); ok(!await live.locator('#dlg [data-to],#dlg [data-edit],#dlg [data-del],#dlg [data-link],#dlg [data-unlink]').count(), '小窓でも変更できない');
+reply = {ok: false, error: '架空の失敗'}; await live.reload(); await live.waitForSelector('[data-reload]'); const lt = await live.textContent('#main'); ok(lt.includes('架空の失敗') && !lt.includes('決めることはない'), '読めないときに「決めることはない」と出さない');
+ok(!errs.length, '画面のエラー・外部通信なし ' + errs.join(' / ')); await b.close(); srv.close(); console.log(bad ? `FAIL ${bad}件` : 'ALL OK'); process.exit(bad ? 1 : 0);
