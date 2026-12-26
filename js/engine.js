@@ -2,7 +2,7 @@
 // 状態を変える関数は、元の state を書き換えず新しい state を返す。できない操作は理由つきの Error にする。
 // 規則の出典：班間タスクキューの運用規則（第5・8・10節）と AStS 議案書 v0.1。
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 export const DEPTS = {research: '研究部門', dev: '開発部門', life: '生活部門', work: '業務部門'};
 export const TYPES = {principle: '理念', strategy: '戦略', plan: '計画', task: '業務', decision: '判断'};
 export const OWNERS = {Takumi: '拓未', Okabe: '岡部班', Kurisu: '紅莉栖班'};
@@ -368,7 +368,7 @@ export function toQueueRow(s, id, {taskId, now} = {}) {
 }
 
 // 図の配置。列＝始められる順番、段＝部門
-// 理念は複数あってよい。番号の若い順で、先頭を目的として見出しに使う（Notion の返す順には頼らない）
+// 理念は複数あってよい。どれも同じ重さの基本理念として、番号の若い順に並べる（Notion の返す順には頼らない）
 export const principles = s => s.nodes.filter(n => n.type === 'principle').sort((a, b) => a.id.localeCompare(b.id, 'en', {numeric: true}));
 export function layout(s) {
   const S = new Map(), E = new Map(), into = id => s.edges.filter(e => e.to === id);

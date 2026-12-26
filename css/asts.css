@@ -5,6 +5,12 @@ main{max-width:1240px}
 input:not([type=checkbox]):not([type=radio]),select{min-height:44px}
 h1{letter-spacing:.04em;font-size:22px;font-weight:600;margin:0 0 4px}
 h2{font-size:16px;font-weight:600;margin:28px 0 8px;letter-spacing:.02em;color:var(--fg);border:0;padding:0}
+.creed{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:4px 32px;margin-bottom:12px}
+.creed h1{margin:0}.creed h1 button{font:inherit;letter-spacing:inherit;text-align:left;min-height:44px;padding:0;border:0;background:none;color:inherit;display:flex;align-items:flex-start}
+.creed h1 button:hover{text-decoration:underline;text-decoration-color:var(--accent-hi)}
+.creed .sub1{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.top>.depts,.top>.seg{margin:0 0 12px}.top>.depts{flex:0 1 560px}
+@media(max-width:480px){.top>.depts{flex-basis:100%}}
 .sub1{color:var(--muted);margin:0 0 16px;font-size:14px;max-width:60em}
 .tabs{display:flex;gap:4px}
 .tabs a{font-size:12px;letter-spacing:.16em;color:var(--muted);text-decoration:none;padding:0 12px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px}

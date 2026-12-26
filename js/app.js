@@ -34,10 +34,10 @@ function depts(cur) {
 }
 const W = 200, H = 74, GX = 46, GY = 22, PX = 20, HEAD = 30;
 function flow() {
-  const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), d = deptNow(), [root, ...also] = E.principles(S);
-  $('#main').innerHTML = `<div class="top"><div><h1>${esc(root.title)}</h1><p class="sub1">${esc(root.note)}</p>${also.map(n => `<button class="linky also" data-open="${n.id}">◆ ${esc(n.title)}</button>`).join('')}</div>
-    <div class="row seg"><button data-view="map" aria-pressed="${mode === 'map'}">図</button><button data-view="list" aria-pressed="${mode === 'list'}">一覧</button>${LIVE ? '' : `<button data-undo ${undo.length ? '' : 'disabled'}>元に戻す</button><button class="primary" data-new>追加</button>`}</div></div>
-    ${sampleNote()}${depts(d)}${mode === 'map' ? map(d) : list(d)}`;
+  const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), d = deptNow();
+  $('#main').innerHTML = `<div class="creed">${E.principles(S).map(n => `<section><h1><button data-open="${n.id}">${esc(n.title)}</button></h1><p class="sub1">${esc(n.note)}</p></section>`).join('')}</div>
+    ${sampleNote()}<div class="top">${depts(d)}<div class="row seg"><button data-view="map" aria-pressed="${mode === 'map'}">図</button><button data-view="list" aria-pressed="${mode === 'list'}">一覧</button>${LIVE ? '' : `<button data-undo ${undo.length ? '' : 'disabled'}>元に戻す</button><button class="primary" data-new>追加</button>`}</div></div>
+    ${mode === 'map' ? map(d) : list(d)}`;
 }
 function map(d) {
   const V = part(d); if (!V.nodes.length) return NONE;
