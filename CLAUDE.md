@@ -4,9 +4,10 @@
 - 権限の規則は Notion「自律型研究開発システム」第5・8・10節の写し。ここだけで緩めない。先に原典で拓未が決裁する。
 - 状態名・担当名・種別は「班間タスクキュー」DBの選択肢と同じ綴りにする。
 - 試走（`simulate`）は複製の上だけで動かす。結果を保存データに書かない。
-- `css/style.css` は Amadeus の複製で、変えない。固有の分は `css/asts.css`。
+- `css/style.css` は Amadeus の複製で、ここだけで変えない（全アプリをそろえて変える）。固有の分は `css/asts.css`。
 - 公開リポジトリに実データ・個人情報・勤務先の情報を入れない。見本は架空。
 - ビルドなし・外部ライブラリなし（試験の Playwright を除く）。変更したら `npm test`。
 - 保存キー `amadeus-asts.v1` と項目の id は変えない。形を変えるなら移行を書く。
 - `worker/access.js` は amadeus-ams の複製。直すときは両方を直す。
 - Notion の列を変えたら `js/notion.js` と `tests/live.test.js` を同時に直す。
+- 画面の明るさは `js/theme.js`（全アプリで同じファイル）が `<html data-tone>` に入れる。明るい表示の色は `css/style.css` の末尾の `:root[data-tone=light]` に集める。色を直に書かず、`var(--名前,暗い表示の色)` で書く。直すときは全アプリをそろえる。
