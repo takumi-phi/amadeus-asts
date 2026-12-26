@@ -41,4 +41,4 @@ test('複数ページを最後まで読む。読み切れなければ途中の�
   let n = 0; const r = await call('/api/state', {token: await jwt(), notion: () => Response.json(n++ ? {results: flow().slice(4), has_more: false} : {results: flow().slice(0, 4), has_more: true, next_cursor: 'c'})}); assert.equal(JSON.parse(r.body).state.nodes.length, 8);
   const x = await call('/api/state', {token: await jwt(), notion: () => Response.json({results: [], has_more: true, next_cursor: 'c'})}); assert.equal(x.status, 502); assert.equal(JSON.parse(x.body).state, undefined);
 });
-test('Notion の失敗は理由だけを返す', async () => { for (const s of [401, 404, 429, 500]) { const r = await call('/api/state', {token: await jwt(), notion: () => new Response('secret detail', {status: s})}); assert.equal(r.status, 502); assert.ok(!r.body.includes('secret detail')); } });
+test('Notion の失敗は理由だけを返す', async () => { for (const s of [400, 401, 403, 404, 429, 500]) { const r = await call('/api/state', {token: await jwt(), notion: () => new Response('secret detail', {status: s})}); assert.equal(r.status, 502); assert.ok(!r.body.includes('secret detail')); if (s < 429) assert.ok(JSON.parse(r.body).error.includes(`（${s}）`)); } });

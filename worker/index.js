@@ -6,6 +6,12 @@ const MAX_PAGES = 5, MAX_QUEUE = 30;
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const secure = (r, type) => { const h = new Headers(r.headers); for (const [k, v] of Object.entries({'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', ...(type ? {'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store'} : {})})) h.set(k, v); return new Response(r.body, {status: r.status, headers: h}); };
 const send = (body, status, type = 'text/plain') => secure(new Response(body, {status}), type), json = (o, status = 200) => send(JSON.stringify(o), status, 'application/json');
+const WHY = { // 直す場所が違うので分けて伝える。Notion の応答の本文は出さない
+  400: 'Notion の番号の形が正しくない。NOTION_ITEMS_ID を確かめる（400）',
+  401: 'Notion のトークンが正しくない。NOTION_TOKEN を入れ直す（401）',
+  403: 'Notion の連携に「コンテンツを読み取る」権限がない（403）',
+  404: 'Notion の「AStS項目」が見えない。連携の接続か NOTION_ITEMS_ID を確かめる（404）',
+};
 class NotionError extends Error { constructor(status) { super('notion ' + status); this.status = status; } }
 
 async function notion(path, env, fetchImpl, body) {
@@ -32,7 +38,7 @@ export async function handle(request, raw, {fetchImpl = fetch, now = Date.now()}
   const path = new URL(request.url).pathname, fetchedAt = new Date(now).toISOString();
   if (path === '/api/state') {
     try { return json({ok: true, fetchedAt, state: await readState(env, fetchImpl)}); }
-    catch (e) { return json({ok: false, fetchedAt, error: !(e instanceof NotionError) ? e.message : [401, 403, 404].includes(e.status) ? 'Notion を読む権限がない。連携の共有先を確かめる' : 'Notion が応答しない。時間をおいて開き直す'}, 502); }
+    catch (e) { return json({ok: false, fetchedAt, error: !(e instanceof NotionError) ? e.message : WHY[e.status] || 'Notion が応答しない。時間をおいて開き直す'}, 502); }
   }
   if (path.startsWith('/api/')) return send('Not Found', 404);
   if (path === '/js/config.js') return send("export const MODE = 'live';\n", 200, 'text/javascript');

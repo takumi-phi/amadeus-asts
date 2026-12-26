@@ -1,6 +1,6 @@
 {
     "name": "amadeus-asts",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "private": true,
     "type": "module",
     "description": "AStS｜Amadeus Strategy System。ビルドなしで動く。依存は画面の試験用だけ。",
