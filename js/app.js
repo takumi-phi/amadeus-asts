@@ -20,33 +20,47 @@ const pathOf = n => E.ancestorsOf(S, n.id).filter(x => x.type !== 'principle').r
 const sampleNote = () => S.sample ? '<p class="sample">いま入っているのは架空の見本。LOG の「空から始める」で消せる。</p>' : '';
 
 // ---- FLOW ----
+// 部門の切り替え。ふだんは一つの部門だけを出し、選んだ部門はこの端末で覚える
+const DKEY = 'amadeus-asts.dept'; let dept = null; try { dept = localStorage.getItem(DKEY); } catch {}
+const deptNow = () => dept === 'all' || Object.hasOwn(E.DEPTS, dept || '') ? dept : Object.keys(E.DEPTS).find(d => S.nodes.some(n => n.dept === d)) || 'all';
+function part(d) { // その部門の項目と、線で直接つながるほかの部門の項目だけを残す。状態の判定には使わない
+  if (d === 'all') return S; const ids = new Set(S.nodes.filter(n => n.dept === d).map(n => n.id)), own = new Set(ids);
+  for (const e of S.edges) if (own.has(e.from) || own.has(e.to)) { ids.add(e.from); ids.add(e.to); }
+  return {...S, nodes: S.nodes.filter(n => ids.has(n.id)).map(n => ids.has(n.parent) ? n : {...n, parent: undefined}), edges: S.edges.filter(e => ids.has(e.from) && ids.has(e.to))};
+}
+function depts(cur) {
+  const ev = E.evaluate(S, now()), all = S.nodes.filter(n => ph(n, ev).tone === 'ask');
+  return `<div class="depts" role="group" aria-label="部門">${[...Object.entries(E.DEPTS), ['all', '全部']].map(([d, name]) => { const k = d === 'all' ? 0 : all.filter(n => n.dept === d).length; return `<button data-dept="${d}" aria-pressed="${d === cur}" aria-label="${name}${k ? `、拓未の番${k}件` : ''}">${name.replace('部門', '')}${k ? `<small class="t-ask">◇${k}</small>` : ''}</button>`; }).join('')}</div>`;
+}
 const W = 200, H = 74, GX = 46, GY = 22, PX = 20, HEAD = 30;
 function flow() {
-  const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), [root, ...also] = E.principles(S);
+  const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), d = deptNow(), [root, ...also] = E.principles(S);
   $('#main').innerHTML = `<div class="top"><div><h1>${esc(root.title)}</h1><p class="sub1">${esc(root.note)}</p>${also.map(n => `<button class="linky also" data-open="${n.id}">◆ ${esc(n.title)}</button>`).join('')}</div>
     <div class="row seg"><button data-view="map" aria-pressed="${mode === 'map'}">図</button><button data-view="list" aria-pressed="${mode === 'list'}">一覧</button>${LIVE ? '' : `<button data-undo ${undo.length ? '' : 'disabled'}>元に戻す</button><button class="primary" data-new>追加</button>`}</div></div>
-    ${sampleNote()}${mode === 'map' ? map() : list()}`;
+    ${sampleNote()}${depts(d)}${mode === 'map' ? map(d) : list(d)}`;
 }
-function map() {
-  const ev = E.evaluate(S, now()), {pos, lanes, cols, rows} = E.layout(S), x = p => PX + p.col * (W + GX), laneY = new Map(); let y = 0;
+function map(d) {
+  const V = part(d); if (!V.nodes.length) return NONE;
+  const ev = E.evaluate(S, now()), {pos, lanes, cols} = E.layout(V), x = p => PX + p.col * (W + GX), laneY = new Map(); let y = 0;
   for (const l of lanes) { laneY.set(l.dept, y); y += l.rows * (H + GY) + HEAD; }
   const top = p => laneY.get(p.dept) + HEAD + p.row * (H + GY), w = PX * 2 + cols * (W + GX) - GX, wrap = (t, rows) => { // 全角を1、半角を.55と数えて折り返す。入りきらない分だけ「…」にする
     const out = ['']; let n = 0; for (const c of t) { const k = /[\x20-\x7e]/.test(c) ? .55 : 1; if (n + k > (out.length === rows ? 12.4 : 13.4)) { if (out.length === rows) { out[rows - 1] += '…'; break; } out.push(''); n = 0; } out[out.length - 1] += c; n += k; } return out; };
   // A-UI-01 と同じ、水平→斜め→水平の信号線
   const wire = (a, b) => { const A = pos.get(a), B = pos.get(b), x1 = x(A) + W, y1 = top(A) + H / 2, x2 = x(B), y2 = top(B) + H / 2, d = Math.min(Math.abs(y2 - y1), GX - 20); return {d: y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}h10l${d} ${y2 - y1}H${x2}`, lx: x2 + 2, ly: top(B) - 5}; };
-  const par = S.nodes.filter(n => n.parent && !S.edges.some(e => e.to === n.id)).map(n => `<path class="e par" data-a="${n.parent}" data-b="${n.id}" d="${wire(n.parent, n.id).d}"/>`).join('');
-  const dep = S.edges.map(e => { const f = N(e.from), p = wire(e.from, e.to), off = E.phase(S, f, ev) === 'dead' || f.status === 'Cancelled' || f.chosen && e.when && f.chosen !== e.when, met = f.type === 'decision' ? f.chosen && !off : f.status === 'Done', lab = e.when && f.options.find(o => o.id === e.when)?.label;
+  const par = V.nodes.filter(n => n.parent && !V.edges.some(e => e.to === n.id)).map(n => `<path class="e par" data-a="${n.parent}" data-b="${n.id}" d="${wire(n.parent, n.id).d}"/>`).join('');
+  const dep = V.edges.map(e => { const f = N(e.from), p = wire(e.from, e.to), off = E.phase(S, f, ev) === 'dead' || f.status === 'Cancelled' || f.chosen && e.when && f.chosen !== e.when, met = f.type === 'decision' ? f.chosen && !off : f.status === 'Done', lab = e.when && f.options.find(o => o.id === e.when)?.label;
     return `<path class="e ${off ? 'dead' : ph(N(e.to), ev).tone === 'ask' ? 'ask' : met ? 'met' : ''}" data-a="${e.from}" data-b="${e.to}" d="${p.d}"/>${lab ? `<text class="el" data-a="${e.from}" data-b="${e.to}" x="${p.lx}" y="${p.ly}">${esc(wrap(lab, 1)[0])}</text>` : ''}`; }).join('');
-  const nodes = S.nodes.map(n => { const p = pos.get(n.id), h = ph(n, ev), who = n.type === 'task' ? ' ・ ' + E.OWNERS[n.owner] : '';
+  const nodes = V.nodes.map(n => { const p = pos.get(n.id), h = ph(n, ev), who = n.type === 'task' ? ' ・ ' + E.OWNERS[n.owner] : '';
     return `<g class="n ${h.tone} ${['strategy', 'plan', 'principle'].includes(n.type) ? 'head' : ''}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(`${E.TYPES[n.type]} ${n.title}、${h.t}`)}" transform="translate(${x(p)} ${top(p)})"><title>${esc(n.title)}</title><rect width="${W}" height="${H}" rx="${n.type === 'decision' ? 18 : 4}"/>${wrap(n.title, 2).map((l, i) => `<text x="12" y="${23 + i * 18}">${esc(l)}</text>`).join('')}<text class="ph" x="12" y="62">${h.m} ${h.t}${who}</text></g>`; }).join('');
-  const ls = lanes.map(l => `<path class="lane" d="M0 ${laneY.get(l.dept) + .5}H${w}"/><text class="lname" x="${PX}" y="${laneY.get(l.dept) + 20}">${l.dept ? E.DEPTS[l.dept] : '理念'}</text>`).join('');
+  const ls = lanes.map(l => `<path class="lane" d="M0 ${laneY.get(l.dept) + .5}H${w}"/><text class="lname" x="${PX}" y="${laneY.get(l.dept) + 20}">${l.dept ? E.DEPTS[l.dept] + (d !== 'all' && l.dept !== d ? '（つながる項目だけ）' : '') : '理念'}</text>`).join('');
   return `<div class="flow" id="map" tabindex="0" aria-label="戦略フロー。左から右へ進む"><svg width="${w}" height="${y}" viewBox="0 0 ${w} ${y}">${ls}${par}${dep}${nodes}</svg></div>
     <p class="key"><span class="t-ask">◇★ 拓未の番</span><span class="t-go">▷▶◐ 班で進む</span><span class="t-stop">× 停止中</span><span>○ 前提待ち</span><span>◷ 開始日待ち</span><span>● 完了</span><span>破線＝選ばれなかった経路</span></p>`;
 }
-function list() {
+const NONE = '<p class="muted">まだ戦略がない</p>';
+function list(only) {
   const ev = E.evaluate(S, now()), kids = (id, dept, d) => E.childrenOf(S, id).filter(n => !dept || n.dept === dept).map(n => `<li class="d${d}"><button data-open="${n.id}"><span>${esc(n.title)}</span>${stat(ph(n, ev))}</button></li>${kids(n.id, null, Math.min(3, d + 1))}`).join('');
   const roots = E.principles(S);
-  return Object.entries(E.DEPTS).map(([d, name]) => { const k = roots.map(r => kids(r.id, d, 1)).join(''); return `<h2 class="dept">${name}</h2>${k ? `<ul class="tree">${k}</ul>` : '<p class="muted">まだ戦略がない</p>'}`; }).join('');
+  return Object.entries(E.DEPTS).filter(([d]) => only === 'all' || d === only).map(([d, name]) => { const k = roots.map(r => kids(r.id, d, 1)).join(''); return `${only === 'all' ? `<h2 class="dept">${name}</h2>` : ''}${k ? `<ul class="tree">${k}</ul>` : NONE}`; }).join('');
 }
 function trace(id) { // 選んだ項目の前後だけを残して、ほかを沈める
   const m = $('#map'); if (!m) return; m.classList.toggle('pick', Boolean(id)); if (!id) return;
@@ -174,6 +188,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset, inside = dlg.contains(b);
   if ('reload' in d) location.reload(); else if ('open' in d) detail(d.open);
   else if ('view' in d) { view = d.view; render(); }
+  else if ('dept' in d) { dept = d.dept; try { localStorage.setItem(DKEY, dept); } catch {} $('#map')?.scrollTo(0, 0); render(); document.querySelector(`[data-dept="${dept}"]`)?.focus(); }
   else if ('undo' in d) { if (undo.length) { S = undo.pop(); save(); render(); say('一つ前に戻した'); } }
   else if ('new' in d) form(null, d.new || E.principles(S)[0].id);
   else if ('edit' in d) form(d.edit);
@@ -200,6 +215,10 @@ addEventListener('hashchange', () => { if (dlg.open) dlg.close(); render(); scro
 // 別のタブで変えたら、古い内容で上書きしないよう読み直す
 addEventListener('storage', e => { if (!LIVE && e.key === KEY && e.newValue && !broken) { S = load(); undo = []; render(); say('別のタブの変更を読み込んだ'); } });
 let narrow = innerWidth < 760; addEventListener('resize', () => { if (narrow !== innerWidth < 760) { narrow = !narrow; if (!dlg.open) render(); } });
+
+// 画面の明るさ：幅に余裕があれば上のメニューに置き、狭ければ画面の一番下に戻す（部品は theme.js が作る）
+const roomy = matchMedia('(min-width:700px)'), dock = () => { const t = $('.tone'); if (t) (roomy.matches ? $('.bar') : document.body).append(t); };
+addEventListener('DOMContentLoaded', dock); roomy.addEventListener('change', dock);
 
 // ---- A-UI-01 起動演出（Amadeus 共通の様式） ----
 async function splash() {
