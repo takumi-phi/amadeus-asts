@@ -22,8 +22,8 @@ const sampleNote = () => S.sample ? '<p class="sample">いま入っているの�
 // ---- FLOW ----
 const W = 200, H = 74, GX = 46, GY = 22, PX = 20, HEAD = 30;
 function flow() {
-  const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), root = S.nodes.find(n => n.type === 'principle');
-  $('#main').innerHTML = `<div class="top"><div><h1>${esc(root.title)}</h1><p class="sub1">${esc(root.note)}</p></div>
+  const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), [root, ...also] = E.principles(S);
+  $('#main').innerHTML = `<div class="top"><div><h1>${esc(root.title)}</h1><p class="sub1">${esc(root.note)}</p>${also.map(n => `<button class="linky also" data-open="${n.id}">◆ ${esc(n.title)}</button>`).join('')}</div>
     <div class="row seg"><button data-view="map" aria-pressed="${mode === 'map'}">図</button><button data-view="list" aria-pressed="${mode === 'list'}">一覧</button>${LIVE ? '' : `<button data-undo ${undo.length ? '' : 'disabled'}>元に戻す</button><button class="primary" data-new>追加</button>`}</div></div>
     ${sampleNote()}${mode === 'map' ? map() : list()}`;
 }
@@ -45,8 +45,8 @@ function map() {
 }
 function list() {
   const ev = E.evaluate(S, now()), kids = (id, dept, d) => E.childrenOf(S, id).filter(n => !dept || n.dept === dept).map(n => `<li class="d${d}"><button data-open="${n.id}"><span>${esc(n.title)}</span>${stat(ph(n, ev))}</button></li>${kids(n.id, null, Math.min(3, d + 1))}`).join('');
-  const root = S.nodes.find(n => n.type === 'principle').id;
-  return Object.entries(E.DEPTS).map(([d, name]) => { const k = kids(root, d, 1); return `<h2 class="dept">${name}</h2>${k ? `<ul class="tree">${k}</ul>` : '<p class="muted">まだ戦略がない</p>'}`; }).join('');
+  const roots = E.principles(S);
+  return Object.entries(E.DEPTS).map(([d, name]) => { const k = roots.map(r => kids(r.id, d, 1)).join(''); return `<h2 class="dept">${name}</h2>${k ? `<ul class="tree">${k}</ul>` : '<p class="muted">まだ戦略がない</p>'}`; }).join('');
 }
 function trace(id) { // 選んだ項目の前後だけを残して、ほかを沈める
   const m = $('#map'); if (!m) return; m.classList.toggle('pick', Boolean(id)); if (!id) return;
@@ -175,7 +175,7 @@ document.addEventListener('click', e => {
   if ('reload' in d) location.reload(); else if ('open' in d) detail(d.open);
   else if ('view' in d) { view = d.view; render(); }
   else if ('undo' in d) { if (undo.length) { S = undo.pop(); save(); render(); say('一つ前に戻した'); } }
-  else if ('new' in d) form(null, d.new || S.nodes.find(n => n.type === 'principle').id);
+  else if ('new' in d) form(null, d.new || E.principles(S)[0].id);
   else if ('edit' in d) form(d.edit);
   else if ('close' in d) { draft.set(null); dlg.close(); }
   else if ('office' in d) attempt(() => commit(S.office.open ? E.endOffice(S, now()) : E.startOffice(S, now()), S.office.open ? `終えた。決めたことは${S.log.filter(l => l.at >= S.office.open && l.decision).length}件` : '始めた'));
@@ -216,4 +216,4 @@ async function boot() {
   $('#main').innerHTML = `<div class="empty"><b>戦略フローを読めなかった</b><p>${esc(r.error || '理由は分からない')}</p><p>判断待ちがないという意味ではない。</p><button data-reload>もう一度読む</button></div>`;
 }
 const booted = boot(); splash(); await booted;
-const k = (() => { try { return JSON.parse(sessionStorage.getItem(DRAFT))?.k; } catch { return null; } })(); if (S && !LIVE && k && (k === 'new' || N(k))) form(k === 'new' ? null : k, S.nodes.find(n => n.type === 'principle').id); // 途中の入力を戻す
+const k = (() => { try { return JSON.parse(sessionStorage.getItem(DRAFT))?.k; } catch { return null; } })(); if (S && !LIVE && k && (k === 'new' || N(k))) form(k === 'new' ? null : k, E.principles(S)[0].id); // 途中の入力を戻す

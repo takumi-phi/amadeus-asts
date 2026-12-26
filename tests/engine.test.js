@@ -101,3 +101,10 @@ test('計画の開始日は下の項目にも効く。早めると承認が外�
   const s = base([T('a')]); E.nodeOf(s, 'p').start = '2026-12-28'; assert.equal(E.phase(s, E.nodeOf(s, 'a'), E.evaluate(s, DAY)), 'later');
   const x = base([T('a', {start: '2026-12-28'})]); assert.equal(st(E.editNode(x, 'a', {start: undefined}, {now: DAY}), 'a'), 'Proposed'); assert.throws(() => E.editNode(x, 'a', {due: '2026-12-27'}, {now: DAY}), /期限より後/);
 });
+
+test('理念は複数あってよい。番号の若いものが先頭で、一つもなければ止める', () => {
+  const s = base(); s.nodes[0].id = 'ASTS-2'; s.nodes[1].parent = 'ASTS-2'; s.nodes.unshift({id: 'ASTS-10', type: 'principle', title: '作動の原理', status: 'Approved'});
+  assert.deepEqual(E.validate(s), []); assert.deepEqual(E.principles(s).map(n => n.id), ['ASTS-2', 'ASTS-10']);
+  const l = E.layout(s); assert.notEqual(l.pos.get('ASTS-2').y, l.pos.get('ASTS-10').y); E.evaluate(s, '2026-12-26T00:00:00Z');
+  s.nodes = s.nodes.filter(n => n.type !== 'principle'); assert.ok(E.validate(s).includes('理念がない'));
+});

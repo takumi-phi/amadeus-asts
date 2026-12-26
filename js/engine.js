@@ -2,7 +2,7 @@
 // 状態を変える関数は、元の state を書き換えず新しい state を返す。できない操作は理由つきの Error にする。
 // 規則の出典：班間タスクキューの運用規則（第5・8・10節）と AStS 議案書 v0.1。
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 export const DEPTS = {research: '研究部門', dev: '開発部門', life: '生活部門', work: '業務部門'};
 export const TYPES = {principle: '理念', strategy: '戦略', plan: '計画', task: '業務', decision: '判断'};
 export const OWNERS = {Takumi: '拓未', Okabe: '岡部班', Kurisu: '紅莉栖班'};
@@ -265,7 +265,7 @@ const settle = s => { const e = validate(s); if (e.length) fail(e[0]); return s;
 export function addNode(s, n, {now}) {
   s = clone(s); let i = s.nodes.length + 1; while (nodeOf(s, 'n' + i)) i++;
   const node = {id: 'n' + i, prio: 2, note: '', join: 'all', ...n, status: n.type === 'decision' ? 'Approved' : 'Proposed'};
-  if (node.type === 'principle') fail('理念は一つだけ');
+  if (node.type === 'principle') fail('理念は画面から足せない');
   if (node.type === 'task') Object.assign(node, {owner: node.owner || 'Okabe', kind: node.kind || 'design', touches: node.touches || [], attempts: 0, rejects: 0});
   if (node.type === 'decision') Object.assign(node, {chosen: null, options: node.options || []});
   s.nodes.push(node); log(s, now, 'Takumi', node.id, '追加'); return {state: settle(s), id: node.id};
@@ -317,7 +317,7 @@ export function validate(s) {
     if (n.start && !/^\d{4}-\d\d-\d\d$/.test(n.start)) e.push(`${n.id}：開始日が正しくない`);
     if (n.start && n.due && n.start > n.due) e.push(`「${n.title}」：開始日が期限より後になっている`);
   }
-  if (s.nodes.filter(n => n?.type === 'principle').length !== 1) e.push('理念は一つだけ置く');
+  if (!s.nodes.some(n => n?.type === 'principle')) e.push('理念がない');
   const up = {strategy: ['principle'], plan: ['strategy'], task: ['plan'], decision: ['principle', 'strategy', 'plan']};
   for (const n of by.values()) if (n.type !== 'principle') { const p = by.get(n.parent); if (!p) e.push(`「${n.title}」：上位の項目がない`); else if (up[n.type] && !up[n.type].includes(p.type)) e.push(`「${n.title}」：${TYPES[n.type]}は${up[n.type].map(t => TYPES[t]).join('・')}の下に置く`); }
   const seen = new Set();
@@ -365,6 +365,8 @@ export function toQueueRow(s, id, {taskId, now} = {}) {
 }
 
 // 図の配置。列＝始められる順番、段＝部門
+// 理念は複数あってよい。番号の若い順で、先頭を目的として見出しに使う（Notion の返す順には頼らない）
+export const principles = s => s.nodes.filter(n => n.type === 'principle').sort((a, b) => a.id.localeCompare(b.id, 'en', {numeric: true}));
 export function layout(s) {
   const S = new Map(), E = new Map(), into = id => s.edges.filter(e => e.to === id);
   const start = id => { if (S.has(id)) return S.get(id); S.set(id, 0); const n = nodeOf(s, id), r = Math.max(0, n.parent ? start(n.parent) + 1 : 0, ...into(id).map(e => end(e.from) + 1)); S.set(id, r); return r; };
