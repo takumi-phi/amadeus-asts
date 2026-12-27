@@ -224,12 +224,27 @@ async function splash() {
   await Promise.race([w(calm ? 400 : 1900), skipped]); removeEventListener('keydown', skip); s.classList.add('out'); await w(calm ? 0 : 350); s.hidden = true;
 }
 // 読めない行があるときは、どの画面でも上に出し続ける
-function warnSkipped() { const k = S.skipped?.length, a = $('#alert'); if (!k) return; a.innerHTML = `<span>読めない行が${k}件ある。その行は出していない。判断待ちが隠れているかもしれない。</span> <button data-skipped>どの行か見る</button>`; a.hidden = false; }
+function warnSkipped() { const k = S.skipped?.length, a = $('#alert'); a.innerHTML = k ? `<span>読めない行が${k}件ある。その行は出していない。判断待ちが隠れているかもしれない。</span> <button data-skipped>どの行か見る</button>` : ''; a.hidden = !k; }
 function skippedList() { show(`<h2 id="dlgTitle" tabindex="-1" autofocus>読めない行</h2><p>Notion で直して開き直すと、元どおり出る。これを前提にする項目は「前提待ち」で止めてある。</p><ul class="rows skipped">${S.skipped.map(x => `<li><div><b>${esc(x.title)}</b><small>${esc(x.id)} ・ ${esc(x.why)}</small></div>${/^https:\/\//.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Notion で開く</a>` : ''}</li>`).join('')}</ul><div class="actions"><button data-close>閉じる</button></div>`); }
+const READ_LIMIT = 20000, READ_GAP = 10000; let readAt = 0, reading = false, shownAt = '', held = null;
+async function readLive() {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), READ_LIMIT); readAt = Date.now(); reading = true;
+  try { const x = await fetch('./api/state', {cache: 'no-store', redirect: 'manual', signal: c.signal}); const r = x.type === 'opaqueredirect' || x.status === 401 || x.status === 403 ? {error: 'ログインが切れた。開き直す'} : await x.json(); const e = r.ok && E.validate(r.state); return e?.length ? {error: e[0]} : r; } catch { return {error: '通信できなかった'}; } finally { clearTimeout(t); reading = false; }
+}
+function showLive(r) { const y = scrollY; S = r.state; shownAt = r.fetchedAt; warnSkipped(); render(); scrollTo(0, y); say(`Notion ${E.jstTime(shownAt)} 時点`); }
+// 画面に戻ったら読み直す。小窓を開いている間は入れ替えず、閉じてから出す
+async function refresh() {
+  if (!LIVE || !S || reading || document.hidden || Date.now() - readAt < READ_GAP) return;
+  say(`Notion ${E.jstTime(shownAt)} 時点・更新中`); const r = await readLive();
+  if (r.ok) { if (dlg.open) { held = r; say(`Notion ${E.jstTime(shownAt)} 時点・閉じると更新`); } else showLive(r); return; }
+  // 読めなかったら前の表示を残し、古いことをはっきり出す
+  held = null; const at = `${E.jstDate(shownAt)} ${E.jstTime(shownAt)}`, a = $('#alert'); a.innerHTML = `<span>最新を読めなかった（${esc(r.error || '理由は分からない')}）。いまの表示は ${at} 時点のもの。</span> <button data-reload>もう一度読む</button>`; a.hidden = false; say(`Notion ${E.jstTime(shownAt)} 時点`);
+}
+document.addEventListener('visibilitychange', refresh); addEventListener('pageshow', e => { if (e.persisted) refresh(); });
+dlg.addEventListener('close', () => { if (held) { const r = held; held = null; showLive(r); } });
 async function boot() {
   if (!LIVE) { S = load(); render(); say(''); return; }
-  let r; try { const x = await fetch('./api/state', {cache: 'no-store', redirect: 'manual'}); r = x.type === 'opaqueredirect' || x.status === 401 || x.status === 403 ? {error: 'ログインが切れた。開き直す'} : await x.json(); const e = r.ok && E.validate(r.state); if (e?.length) r = {error: e[0]}; } catch { r = {error: '通信できなかった'}; }
-  if (r.ok) { S = r.state; warnSkipped(); render(); say(`Notion ${E.jstTime(r.fetchedAt)} 時点`); return; }
+  const r = await readLive(); if (r.ok) { showLive(r); return; }
   // 読めないときは「決めることはない」と見せず、読めなかったとだけ出す
   $('#main').innerHTML = `<div class="empty"><b>戦略フローを読めなかった</b><p>${esc(r.error || '理由は分からない')}</p><p>判断待ちがないという意味ではない。</p><button data-reload>もう一度読む</button></div>`;
 }
