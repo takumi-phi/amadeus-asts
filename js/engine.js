@@ -2,7 +2,7 @@
 // 状態を変える関数は、元の state を書き換えず新しい state を返す。できない操作は理由つきの Error にする。
 // 規則の出典：班間タスクキューの運用規則（第5・8・10節）と AStS 議案書 v0.1。
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 export const DEPTS = {research: '研究部門', dev: '開発部門', life: '生活部門', work: '業務部門'};
 export const TYPES = {principle: '理念', strategy: '戦略', plan: '計画', task: '業務', decision: '判断'};
 export const OWNERS = {Takumi: '拓未', Okabe: '岡部班', Kurisu: '紅莉栖班'};
