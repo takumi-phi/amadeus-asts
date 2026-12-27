@@ -32,33 +32,55 @@ function depts(cur) {
   const ev = E.evaluate(S, now()), all = S.nodes.filter(n => ph(n, ev).tone === 'ask');
   return `<div class="depts" role="group" aria-label="部門">${[...Object.entries(E.DEPTS), ['all', '全部']].map(([d, name]) => { const k = d === 'all' ? 0 : all.filter(n => n.dept === d).length; return `<button data-dept="${d}" aria-pressed="${d === cur}" aria-label="${name}${k ? `、拓未の番${k}件` : ''}">${name.replace('部門', '')}${k ? `<small class="t-ask">◇${k}</small>` : ''}</button>`; }).join('')}</div>`;
 }
-const W = 200, H = 74, GX = 46, GY = 22, PX = 20, HEAD = 30;
+const W = 200, H = 74, GX = 72, GY = 26, PX = 28, TAIL = 84, HEAD = 34, FIELD = {research: 'α', dev: 'β', life: 'γ', work: 'δ'};
+// ダイバージェンスメーター：その部門の業務と判断のうち、終わった割合。1.000000 ですべて完了。取りやめと選ばれなかった経路は数えない
+function meter(d) {
+  const ev = E.evaluate(S, now()), ns = S.nodes.filter(n => ['task', 'decision'].includes(n.type) && (d === 'all' || n.dept === d) && !['dead', 'cancelled'].includes(E.phase(S, n, ev))), done = ns.filter(n => E.phase(S, n, ev) === 'done').length;
+  const v = ns.length ? (done === ns.length ? 1 : Math.floor(done / ns.length * 1e6) / 1e6).toFixed(6) : '-.------';
+  return `<div class="meter" role="img" aria-label="${ns.length ? `完了の割合 ${v}。業務と判断${ns.length}件のうち${done}件が完了` : '業務と判断はまだない'}"><div class="tubes" aria-hidden="true">${[...v].map(c => `<i${c === '.' ? ' class="dot"' : ''}>${c}</i>`).join('')}</div><small aria-hidden="true">完了 ${done}／${ns.length}</small></div>`;
+}
+// 世界線の束。両端で収束し、途中でふくらむ
+const strand = (x1, y1, x2, y2, s = 0) => { const k = (x2 - x1) * .5; return `M${x1} ${y1}C${x1 + k} ${y1 + s} ${x2 - k} ${y2 + s} ${x2} ${y2}`; };
+// 部門の背景に流す線。戦略の一点に集まり、各段へ分かれ、右端でまた収束する。飾りなので状態は表さない。乱数は使わず、描き直しても同じ形にする
+function field(l, y0, col0, cols, w) {
+  const row = r => y0 + HEAD + r * (H + GY) + H / 2, n = Math.min(44, 12 + l.rows * 7), cx = c => PX + c * (W + GX), end = row((l.rows - 1) / 2), top = y0 + 6, bot = y0 + HEAD + l.rows * (H + GY) - 4; let out = '';
+  for (let i = 0; i < n; i++) {
+    const h = k => { const v = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }, clamp = v => Math.max(top, Math.min(bot, v)).toFixed(1), r = i % l.rows, pts = [[0, row(0) + (h(1) - .5) * 80], [cx(col0), row(0) + (h(2) - .5) * 8], [cx(col0) + W, row(0) + (h(2) - .5) * 8]];
+    for (let c = col0 + 1; c < cols; c++) pts.push([cx(c) + W / 2, row(r) + (h(c + 3) - .5) * (H + GY) * 1.1]);
+    pts.push([w - 26, end + (h(9) - .5) * 5], [w, end + (h(9) - .5) * 44]);
+    out += pts.reduce((d, [x, y], j) => { y = clamp(y); if (!j) return `M${x} ${y}`; const [px, py] = pts[j - 1], k = (x - px) / 2; return `${d}C${px + k} ${clamp(py)} ${x - k} ${y} ${x} ${y}`; }, '');
+  }
+  return `<path class="wl" d="${out}"/><circle class="conv" cx="${w - 26}" cy="${end}" r="3"/>`;
+}
 function flow() {
   const narrow = innerWidth < 760, mode = view || (narrow ? 'list' : 'map'), d = deptNow();
   $('#main').innerHTML = `<div class="creed">${E.principles(S).map(n => `<section><h1><button data-open="${n.id}">${esc(n.title)}</button></h1><p class="sub1">${esc(n.note)}</p></section>`).join('')}</div>
-    ${sampleNote()}<div class="top">${depts(d)}<div class="row seg"><button data-view="map" aria-pressed="${mode === 'map'}">図</button><button data-view="list" aria-pressed="${mode === 'list'}">一覧</button>${LIVE ? '' : `<button data-undo ${undo.length ? '' : 'disabled'}>元に戻す</button><button class="primary" data-new>追加</button>`}</div></div>
+    ${sampleNote()}<div class="top">${depts(d)}${meter(d)}<div class="row seg"><button data-view="map" aria-pressed="${mode === 'map'}">図</button><button data-view="list" aria-pressed="${mode === 'list'}">一覧</button>${LIVE ? '' : `<button data-undo ${undo.length ? '' : 'disabled'}>元に戻す</button><button class="primary" data-new>追加</button>`}</div></div>
     ${mode === 'map' ? map(d) : list(d)}`;
 }
 function map(d) {
   const V = part(d); if (!V.nodes.length) return NONE;
   const ev = E.evaluate(S, now()), {pos, lanes, cols} = E.layout(V), x = p => PX + p.col * (W + GX), laneY = new Map(); let y = 0;
   for (const l of lanes) { laneY.set(l.dept, y); y += l.rows * (H + GY) + HEAD; }
-  const top = p => laneY.get(p.dept) + HEAD + p.row * (H + GY), w = PX * 2 + cols * (W + GX) - GX, wrap = (t, rows) => { // 全角を1、半角を.55と数えて折り返す。入りきらない分だけ「…」にする
+  const top = p => laneY.get(p.dept) + HEAD + p.row * (H + GY), w = PX + cols * (W + GX) - GX + TAIL, wrap = (t, rows) => { // 全角を1、半角を.55と数えて折り返す。入りきらない分だけ「…」にする
     const out = ['']; let n = 0; for (const c of t) { const k = /[\x20-\x7e]/.test(c) ? .55 : 1; if (n + k > (out.length === rows ? 12.4 : 13.4)) { if (out.length === rows) { out[rows - 1] += '…'; break; } out.push(''); n = 0; } out[out.length - 1] += c; n += k; } return out; };
-  // A-UI-01 と同じ、水平→斜め→水平の信号線
-  const wire = (a, b) => { const A = pos.get(a), B = pos.get(b), x1 = x(A) + W, y1 = top(A) + H / 2, x2 = x(B), y2 = top(B) + H / 2, d = Math.min(Math.abs(y2 - y1), GX - 20); return {d: y1 === y2 ? `M${x1} ${y1}H${x2}` : `M${x1} ${y1}h10l${d} ${y2 - y1}H${x2}`, lx: x2 + 2, ly: top(B) - 5}; };
-  const par = V.nodes.filter(n => n.parent && !V.edges.some(e => e.to === n.id)).map(n => `<path class="e par" data-a="${n.parent}" data-b="${n.id}" d="${wire(n.parent, n.id).d}"/>`).join('');
-  const dep = V.edges.map(e => { const f = N(e.from), p = wire(e.from, e.to), off = E.phase(S, f, ev) === 'dead' || f.status === 'Cancelled' || f.chosen && e.when && f.chosen !== e.when, met = f.type === 'decision' ? f.chosen && !off : f.status === 'Done', lab = e.when && f.options.find(o => o.id === e.when)?.label;
-    return `<path class="e ${off ? 'dead' : ph(N(e.to), ev).tone === 'ask' ? 'ask' : met ? 'met' : ''}" data-a="${e.from}" data-b="${e.to}" d="${p.d}"/>${lab ? `<text class="el" data-a="${e.from}" data-b="${e.to}" x="${p.lx}" y="${p.ly}">${esc(wrap(lab, 1)[0])}</text>` : ''}`; }).join('');
+  const wire = (a, b, cls) => { const A = pos.get(a), B = pos.get(b), x1 = x(A) + W, y1 = top(A) + H / 2, x2 = x(B), y2 = top(B) + H / 2, g = `data-a="${a}" data-b="${b}"`;
+    return {svg: `<g class="e ${cls}" ${g}><path class="halo" d="${strand(x1, y1, x2, y2)}"/><path class="side" d="${[-16, -8, 8, 16].map(k => strand(x1, y1, x2, y2, k)).join('')}"/><path class="core" d="${strand(x1, y1, x2, y2)}"/></g>`, lx: x2 + 2, ly: top(B) - 6}; };
+  const par = V.nodes.filter(n => n.parent && !V.edges.some(e => e.to === n.id)).map(n => wire(n.parent, n.id, 'par').svg).join('');
+  const dep = V.edges.map(e => { const f = N(e.from), off = E.phase(S, f, ev) === 'dead' || f.status === 'Cancelled' || f.chosen && e.when && f.chosen !== e.when, met = f.type === 'decision' ? f.chosen && !off : f.status === 'Done', lab = e.when && f.options.find(o => o.id === e.when)?.label, p = wire(e.from, e.to, off ? 'dead' : ph(N(e.to), ev).tone === 'ask' ? 'ask' : met ? 'met' : '');
+    return `${p.svg}${lab ? `<text class="el" data-a="${e.from}" data-b="${e.to}" x="${p.lx}" y="${p.ly}">${esc(wrap(lab, 1)[0])}</text>` : ''}`; }).join('');
+  // 判断の右に、続く項目がまだない選択肢の分だけ枝を出す。選んだ枝は濃く、選ばなかった枝は破線
+  const fork = V.nodes.filter(n => n.type === 'decision').map(n => { const p = pos.get(n.id), x1 = x(p) + W, y1 = top(p) + H / 2, os = n.options, dead = ['dead', 'cancelled'].includes(E.phase(S, n, ev));
+    return os.map((o, i) => S.edges.some(e => e.from === n.id && (!e.when || e.when === o.id)) ? '' : `<path class="fork ${dead || n.chosen && n.chosen !== o.id ? 'dead' : n.chosen ? 'met' : ''}" d="${strand(x1, y1, x1 + 48, y1 + (i - (os.length - 1) / 2) * Math.min(24, 64 / os.length))}"/>`).join(''); }).join('');
   const nodes = V.nodes.map(n => { const p = pos.get(n.id), h = ph(n, ev), who = n.type === 'task' ? ' ・ ' + E.OWNERS[n.owner] : '';
-    return `<g class="n ${h.tone} ${['strategy', 'plan', 'principle'].includes(n.type) ? 'head' : ''}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(`${E.TYPES[n.type]} ${n.title}、${h.t}`)}" transform="translate(${x(p)} ${top(p)})"><title>${esc(n.title)}</title><rect width="${W}" height="${H}" rx="${n.type === 'decision' ? 18 : 4}"/>${wrap(n.title, 2).map((l, i) => `<text x="12" y="${23 + i * 18}">${esc(l)}</text>`).join('')}<text class="ph" x="12" y="62">${h.m} ${h.t}${who}</text></g>`; }).join('');
-  const ls = lanes.map(l => `<path class="lane" d="M0 ${laneY.get(l.dept) + .5}H${w}"/><text class="lname" x="${PX}" y="${laneY.get(l.dept) + 20}">${l.dept ? E.DEPTS[l.dept] + (d !== 'all' && l.dept !== d ? '（つながる項目だけ）' : '') : '理念'}</text>`).join('');
-  return `<div class="flow" id="map" tabindex="0" aria-label="戦略フロー。左から右へ進む"><svg width="${w}" height="${y}" viewBox="0 0 ${w} ${y}">${ls}${par}${dep}${nodes}</svg></div>
+    return `<g class="n ${h.tone} ${['strategy', 'plan', 'principle'].includes(n.type) ? 'head' : ''}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(`${E.TYPES[n.type]} ${n.title}、${h.t}`)}" transform="translate(${x(p)} ${top(p)})"><title>${esc(n.title)}</title><rect width="${W}" height="${H}" rx="${n.type === 'decision' ? 18 : 4}"/><circle class="port" cx="0" cy="${H / 2}" r="2.5"/><circle class="port" cx="${W}" cy="${H / 2}" r="2.5"/>${wrap(n.title, 2).map((l, i) => `<text x="12" y="${23 + i * 18}">${esc(l)}</text>`).join('')}<text class="ph" x="12" y="62">${h.m} ${h.t}${who}</text></g>`; }).join('');
+  const ls = lanes.map(l => `${l.dept ? `<g aria-hidden="true">${field(l, laneY.get(l.dept), Math.min(...V.nodes.filter(n => n.dept === l.dept).map(n => pos.get(n.id).col)), cols, w)}</g>` : ''}<path class="lane" d="M0 ${laneY.get(l.dept) + .5}H${w}"/><text class="lname" x="${PX}" y="${laneY.get(l.dept) + 20}">${l.dept ? `${FIELD[l.dept]} ${E.DEPTS[l.dept]}` + (d !== 'all' && l.dept !== d ? '（つながる項目だけ）' : '') : '理念'}</text>`).join('');
+  return `<div class="flow" id="map" tabindex="0" aria-label="戦略フロー。左から右へ進む"><svg width="${w}" height="${y}" viewBox="0 0 ${w} ${y}">${ls}${par}${dep}${fork}${nodes}</svg></div>
     <p class="key"><span class="t-ask">◇★ 拓未の番</span><span class="t-go">▷▶◐ 班で進む</span><span class="t-stop">× 停止中</span><span>○ 前提待ち</span><span>◷ 開始日待ち</span><span>● 完了</span><span>破線＝選ばれなかった経路</span></p>`;
 }
 const NONE = '<p class="muted">まだ戦略がない</p>';
 function list(only) {
-  const ev = E.evaluate(S, now()), kids = (id, dept, d) => E.childrenOf(S, id).filter(n => !dept || n.dept === dept).map(n => `<li class="d${d}"><button data-open="${n.id}"><span>${esc(n.title)}</span>${stat(ph(n, ev))}</button></li>${kids(n.id, null, Math.min(3, d + 1))}`).join('');
+  const ev = E.evaluate(S, now()), kids = (id, dept, d) => E.childrenOf(S, id).filter(n => !dept || n.dept === dept).map(n => `<li class="d${d} ${ph(n, ev).tone || ''}"><button data-open="${n.id}"><span>${esc(n.title)}</span>${stat(ph(n, ev))}</button></li>${kids(n.id, null, Math.min(3, d + 1))}`).join('');
   const roots = E.principles(S);
   return Object.entries(E.DEPTS).filter(([d]) => only === 'all' || d === only).map(([d, name]) => { const k = roots.map(r => kids(r.id, d, 1)).join(''); return `${only === 'all' ? `<h2 class="dept">${name}</h2>` : ''}${k ? `<ul class="tree">${k}</ul>` : NONE}`; }).join('');
 }
