@@ -50,16 +50,11 @@ h2{font-size:16px;font-weight:600;margin:28px 0 8px;letter-spacing:.02em;color:v
 .key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--muted);margin:10px 0 0}
 
 /* ダイバージェンスメーター。管は明るい表示でも黒いガラスのまま */
-:root[data-tone=light]{--wl:rgba(176,84,24,.26);--line-on:#a4683f;--nixie:#b1500f}
+:root[data-tone=light]{--line-on:#a4683f}
 .meter{display:grid;justify-items:center;gap:3px;margin:0 0 12px}
 .meter small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.tubes{display:flex;gap:2px;padding:4px 6px;border-radius:8px;background:linear-gradient(#1c1613,#090706 45%,#16100d);border:1px solid #4a3426}
-.tubes i{position:relative;width:20px;height:34px;border-radius:9px 9px 4px 4px;display:grid;place-items:center;font:200 25px/1 "Helvetica Neue",Inter,system-ui,sans-serif;color:#ffb27a;text-shadow:0 0 3px #ff7a1f,0 0 9px #ff5a00;background:radial-gradient(ellipse at 50% 55%,rgba(255,106,20,.26),transparent 68%),linear-gradient(90deg,rgba(255,255,255,.13),transparent 24%,transparent 80%,rgba(255,255,255,.07));animation:lit .5s steps(5) backwards}
-.tubes i:nth-child(3n){animation-delay:.09s}.tubes i:nth-child(3n+1){animation-delay:.2s}.tubes i:nth-child(5n){animation-delay:.3s}
-.tubes i::before{content:"8";position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,190,140,.07);text-shadow:none}
-.tubes .dot{width:9px}.tubes .dot::before{content:none}
-@media(max-width:480px){.tubes i{width:16px;font-size:21px;border-radius:7px 7px 3px 3px}.tubes .dot{width:7px}}
-@keyframes lit{0%,40%{color:transparent;text-shadow:none}20%,60%{color:#a14a14}80%{color:#ffe0c4}}
+.meter .tubes i{animation:lit .5s steps(5) backwards}.meter .tubes i:nth-child(3n){animation-delay:.09s}.meter .tubes i:nth-child(3n+1){animation-delay:.2s}.meter .tubes i:nth-child(5n){animation-delay:.3s}
+@media(max-width:480px){.meter .tubes{font-size:20px}}
 
 /* 部門の切り替え */
 .depts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-width:560px;margin:10px 0 12px}
@@ -134,5 +129,5 @@ pre{white-space:pre-wrap;background:var(--bg,#000);border:1px solid var(--line);
 .hint{font-size:13px;color:var(--muted);margin:4px 0 0}
 @media(max-width:899px){.bar{flex-wrap:wrap;row-gap:4px}.tabs{order:9;flex:1 1 100%}.tabs a{flex:1;padding:0 4px;letter-spacing:.06em}}
 @media(max-width:600px){.cmp b{font-size:28px}.cmp button{padding:12px}.rows li{grid-template-columns:auto minmax(0,1fr)}.rows li>.st{grid-column:2}}
-@media(prefers-reduced-motion:reduce){.flow *,.tubes i{animation:none!important}*{transition:none!important;scroll-behavior:auto!important}}
+@media(prefers-reduced-motion:reduce){.flow *,.meter .tubes i{animation:none!important}*{transition:none!important;scroll-behavior:auto!important}}
 #dlgTitle:focus{outline:none}

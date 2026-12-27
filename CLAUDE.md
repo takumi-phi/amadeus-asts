@@ -11,3 +11,4 @@
 - `worker/access.js` は amadeus-ams の複製。直すときは両方を直す。
 - Notion の列を変えたら `js/notion.js` と `tests/live.test.js` を同時に直す。
 - 画面の明るさは `js/theme.js`（全アプリで同じファイル）が `<html data-tone>` に入れる。明るい表示の色は `css/style.css` の末尾の `:root[data-tone=light]` に集める。色を直に書かず、`var(--名前,暗い表示の色)` で書く。直すときは全アプリをそろえる。
+- 時計・ニキシー管の数字・世界線は `js/nixie.js` と `css/nixie.css`（全アプリで同じファイル）。直すときは全アプリをそろえる。

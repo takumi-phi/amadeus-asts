@@ -37,7 +37,7 @@ const W = 200, H = 74, GX = 72, GY = 26, PX = 28, TAIL = 84, HEAD = 34, FIELD = 
 function meter(d) {
   const ev = E.evaluate(S, now()), ns = S.nodes.filter(n => ['task', 'decision'].includes(n.type) && (d === 'all' || n.dept === d) && !['dead', 'cancelled'].includes(E.phase(S, n, ev))), done = ns.filter(n => E.phase(S, n, ev) === 'done').length;
   const v = ns.length ? (done === ns.length ? 1 : Math.floor(done / ns.length * 1e6) / 1e6).toFixed(6) : '-.------';
-  return `<div class="meter" role="img" aria-label="${ns.length ? `完了の割合 ${v}。業務と判断${ns.length}件のうち${done}件が完了` : '業務と判断はまだない'}"><div class="tubes" aria-hidden="true">${[...v].map(c => `<i${c === '.' ? ' class="dot"' : ''}>${c}</i>`).join('')}</div><small aria-hidden="true">完了 ${done}／${ns.length}</small></div>`;
+  return `<div class="meter" role="img" aria-label="${ns.length ? `完了の割合 ${v}。業務と判断${ns.length}件のうち${done}件が完了` : '業務と判断はまだない'}">${Nixie.html(v)}<small aria-hidden="true">完了 ${done}／${ns.length}</small></div>`;
 }
 // 世界線の束。両端で収束し、途中でふくらむ
 const strand = (x1, y1, x2, y2, s = 0) => { const k = (x2 - x1) * .5; return `M${x1} ${y1}C${x1 + k} ${y1 + s} ${x2 - k} ${y2 + s} ${x2} ${y2}`; };
